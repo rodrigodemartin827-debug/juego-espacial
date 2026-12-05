@@ -32,7 +32,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local AmbienteJuego = require(Shared.Juego.Ambiente)
 local Config = require(Shared.Eleccion.Config)
 local Encuadre = require(Shared.Eleccion.Encuadre)
 local FormaGrieta = require(Shared.Eleccion.Grieta)
@@ -41,6 +40,7 @@ local Recursos = require(Shared.Combate.Datos.Recursos)
 local Calidad = require(script.Parent.Parent.VFX.Calidad)
 local Gestor = require(script.Parent.Parent.VFX.Gestor)
 local Utiles = require(script.Parent.Parent.VFX.Utiles)
+local Iluminacion = require(script.Parent.Iluminacion)
 local Planeta = require(script.Parent.Planeta)
 
 local Escena = {}
@@ -898,24 +898,10 @@ end
 
 -- ===== Bucle por fotograma =====
 
---[[
-	La luz de la escena: la noche cerrada del espacio de siempre (Juego/Ambiente). PROBADO EN STUDIO: el ambiente de
-	los planetas (client/Planetas/Ambiente) calcula la luz según dónde está la cámara, y aquí, lejos de todo, ponía la
-	luz de día del espacio humano (fondo azulado y todo más claro). Ese ambiente se pausa mientras se elige bando
-	(atributo EligiendoBando); por si acaso, la escena la vuelve a poner en cada fotograma (solo si ha cambiado).
-]]
-local LUZ_ESCENA = AmbienteJuego.Iluminacion
-local function ponerLuzEscena()
-	for propiedad, valor in LUZ_ESCENA :: any do
-		if (Lighting :: any)[propiedad] ~= valor then
-			(Lighting :: any)[propiedad] = valor
-		end
-	end
-end
-
 local function paso(dt: number)
 	dt = math.min(dt, 0.1)
-	ponerLuzEscena()
+	-- La luz de la escena (espacio negro), por si otro sistema la toca. La del juego la devuelve ServicioEleccion.
+	Iluminacion.Aplicar()
 	local ahora = os.clock()
 	local congelada = ahora < congeladaHasta
 	if not congelada then

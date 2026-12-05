@@ -492,11 +492,40 @@ Config.Reaparicion = {
 	AlturaRayo = 40, -- el rayo sale desde esta altura por encima del personaje...
 	LargoRayo = 160, -- ...y busca el suelo hasta esta distancia
 	FotogramasEspera = 1, -- fotogramas entre recolocarlo y devolverle el control (la gravedad lo engancha)
+	-- PROBADO EN STUDIO: eligiendo muy deprisa, el personaje acababa enterrado igualmente. Por eso:
+	EsperaRaiz = 10, -- segundos que se espera a que el personaje tenga su HumanoidRootPart
+	EsperaDesanclaje = 3, -- segundos que se espera a que el servidor lo suelte (lo ancla mientras elige)
+	FotogramasCarga = 3, -- fotogramas que se dejan al terreno para cargar antes de buscar el suelo
+	-- Después de devolver el control, durante este rato se vigila que no acabe bajo el terreno: la colocación inicial
+	-- del servidor (delante de su casa, o el viaje a su planeta) puede llegar DESPUÉS si se elige muy deprisa.
+	Vigilancia = 12, -- segundos
+	IntervaloVigilancia = 0.25, -- segundos entre comprobaciones
+	AlturaRaiz = 3, -- R6: de pie, el HumanoidRootPart va 3 studs por encima del suelo
+	Tolerancia = 0.75, -- si la raíz está más baja que AlturaRaiz − Tolerancia sobre el terreno, está enterrado
 }
 
 -- Ajustes de la iluminación del cliente mientras se ve la escena (se devuelven como estaban al terminar).
 Config.Iluminacion = {
-	ExposureCompensation = 0.1,
+	-- La luz de la escena: espacio negro. Se pone al montarla y en cada fotograma (por si otro sistema la toca), y al
+	-- cerrar se devuelve EXACTAMENTE la del juego (client/Eleccion/Iluminacion). Colores en hexadecimal.
+	Escena = {
+		ClockTime = 0,
+		Brightness = 1,
+		Ambient = "#000000",
+		OutdoorAmbient = "#000000",
+		ExposureCompensation = 0.1,
+		EnvironmentDiffuseScale = 0,
+		EnvironmentSpecularScale = 0.3,
+		ColorShift_Top = "#000000",
+		ColorShift_Bottom = "#000000",
+		FogStart = 0,
+		FogEnd = 100000,
+		FogColor = "#000000",
+	},
+	-- Cielo propio de la escena: negro con estrellas, sin sol ni luna (el del juego se aparta mientras tanto).
+	Cielo = { Estrellas = 3000 },
+	-- Efectos de postprocesado que NO se apagan mientras se ve la escena: los suyos y los de los VFX (VFX/Pantalla).
+	EfectosPropios = { "EleccionColor", "EleccionResplandor", "VFX_Color", "VFX_Blur" },
 	Contraste = 0.18, -- ColorCorrection propia de la escena
 	Saturacion = 0.22,
 	-- Resplandor sutil propio de la escena (se quita al terminar): halos de los planetas, lava y la grieta.

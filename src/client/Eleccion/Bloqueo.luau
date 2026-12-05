@@ -14,7 +14,7 @@
 	    salvo las de Config.Interfaz.GuisPermitidas (la propia pantalla, la cortina, las barras de cine).
 	  - Mochila, vida y emotes de Roblox ocultos; avisos de proximidad (ProximityPrompt) apagados.
 	  - Ratón libre y visible (por si el juego lo tenía bloqueado en el centro).
-	  - Iluminación de la escena (exposición y una corrección de color propia).
+	  - Una corrección de color propia de la escena (el resto de la luz lo guarda y lo devuelve Eleccion/Iluminacion).
 
 	La cámara la lleva la Escena (client/Eleccion/Escena), que la deja en Scriptable; al terminar, este módulo la
 	devuelve al personaje.
@@ -60,7 +60,6 @@ type Guardado = {
 	Avisos: boolean?,
 	Raton: Enum.MouseBehavior,
 	IconoRaton: boolean,
-	Exposicion: number,
 	Campo: number, -- campo de visión de la cámara (la escena lo cambia según la pantalla)
 	Color: ColorCorrectionEffect?,
 	PalancaX: number, -- última posición del stick (para moverse con él una vez por empujón)
@@ -178,7 +177,6 @@ function Bloqueo.Activar(alPulsar: (Tecla) -> ())
 		Avisos = nil,
 		Raton = UserInputService.MouseBehavior,
 		IconoRaton = UserInputService.MouseIconEnabled,
-		Exposicion = Lighting.ExposureCompensation,
 		Campo = if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView else 70,
 		Color = nil,
 		PalancaX = 0,
@@ -230,8 +228,7 @@ function Bloqueo.Activar(alPulsar: (Tecla) -> ())
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	UserInputService.MouseIconEnabled = true
 
-	-- Iluminación propia de la escena.
-	Lighting.ExposureCompensation = Config.Iluminacion.ExposureCompensation
+	-- Corrección de color propia de la escena.
 	local color = Instance.new("ColorCorrectionEffect")
 	color.Name = "EleccionColor"
 	color.Contrast = Config.Iluminacion.Contraste
@@ -281,7 +278,6 @@ function Bloqueo.Desactivar()
 
 	UserInputService.MouseBehavior = estado.Raton
 	UserInputService.MouseIconEnabled = estado.IconoRaton
-	Lighting.ExposureCompensation = estado.Exposicion
 	if estado.Color then
 		estado.Color:Destroy()
 	end
