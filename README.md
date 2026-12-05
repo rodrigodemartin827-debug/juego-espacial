@@ -568,8 +568,15 @@ instante y estalla la confirmación (`Eleccion_Confirmar_<Bando>`: destellos, on
 pantalla, temblor y zoom), el otro lado se apaga, la cámara se acerca al planeta elegido y todo se funde a negro para volver
 al juego. Con la pantalla en negro, el personaje se coloca 5 studs por encima del terreno (un rayo hacia el centro del
 planeta busca la superficie, `Eleccion/Reaparicion` en el cliente) y se espera un fotograma antes de devolverle los
-controles, para que la gravedad del planeta lo enganche de pie. Quien ya tiene bando no ve nada de esto (solo un fundido de
-entrada).
+controles, para que la gravedad del planeta lo enganche de pie. Antes espera a que el personaje tenga su
+`HumanoidRootPart` y deja 3 fotogramas al terreno; si no encuentra suelo, lo lleva a la aparición de su bando, y durante 12 s
+vigila que no quede bajo el terreno (la colocación del servidor puede llegar tarde si se elige muy deprisa). Quien ya tiene
+bando no ve nada de esto (solo un fundido de entrada).
+
+**La luz del juego vuelve como estaba** (`client/Eleccion/Iluminacion`): al montar la escena se guardan todas las
+propiedades de `Lighting` que se tocan, se apartan el cielo y la atmósfera del juego, se apagan sus efectos de postprocesado
+y las nubes, y se pone un fondo de espacio negro (con `/reiniciarbando` desde el planeta humano ya no se cuela el cielo
+azul). Al cerrarla se devuelve todo exactamente y el ambiente de los planetas recalcula su luz desde cero.
 
 **Qué hace el servidor** (`ServicioBandos`): solo acepta `Humanos` o `Monstruos`, solo si el bando guardado es `Ninguno`, y
 guarda en el acto. Mientras el jugador elige, su personaje queda **anclado** y con un `ForceField` invisible, y el `Player`
