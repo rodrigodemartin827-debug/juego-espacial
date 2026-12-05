@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Datos = require(ReplicatedStorage.Shared.Planetas.Datos)
 local Espacio = require(ReplicatedStorage.Shared.Planetas.Espacio)
+local Texto = require(ReplicatedStorage.Shared.Utilidades.Texto)
 local Hangar = require(script.Parent.Parent.Hangar)
 
 local Puertos = {}
@@ -136,7 +137,7 @@ function Puertos.Crear(padre: Instance, id: string, alVolver: ((jugador: Player)
 	anilloZonaSegura(carpeta, centro, puerto.RadioZonaSegura, neon)
 	cartel(
 		carpeta,
-		`PUERTO DE {string.upper(planeta.Nombre)} · ZONA SEGURA (sin PvP)`,
+		`PUERTO DE {Texto.Mayusculas(planeta.Nombre)} · ZONA SEGURA (sin PvP)`,
 		centro + Vector3.new(0, 34, -40),
 		520,
 		46,

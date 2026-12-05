@@ -28,6 +28,7 @@ local Catalogo = require(Shared.Tiendas.Datos.Catalogo)
 local Config = require(Shared.Tiendas.Config)
 local DatosPersiana = require(Shared.Tiendas.Datos.Persiana)
 local Objetos = require(Shared.Exploracion.Datos.Objetos)
+local Texto = require(Shared.Utilidades.Texto)
 
 local Modelo = {}
 
@@ -383,7 +384,7 @@ function Modelo.Construir(idTienda: string, origen: CFrame): Model
 		Vector3.new(0, alto + 2.65, -0.7),
 		{ Color = Color3.fromRGB(18, 22, 36), Material = Enum.Material.SmoothPlastic }
 	)
-	rotulo(letrero, string.upper(tienda.Nombre), Color3.fromRGB(235, 240, 255), Color3.fromRGB(18, 22, 36))
+	rotulo(letrero, Texto.Mayusculas(tienda.Nombre), Color3.fromRGB(235, 240, 255), Color3.fromRGB(18, 22, 36))
 
 	-- Cartel de estado en el pilar derecho.
 	local estado = parte(

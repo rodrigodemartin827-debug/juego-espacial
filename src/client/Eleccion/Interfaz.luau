@@ -245,7 +245,7 @@ local function crearPanel(padre: Instance, bando: string, lado: number): Panel
 	sombra(nombre, 3)
 
 	local dificultad =
-		etiqueta(cuerpo, string.upper(t.Dificultad), 13, FUENTE_FUERTE, color(Config.Interfaz.TextoSuave))
+		etiqueta(cuerpo, Textos.Mayusculas(t.Dificultad), 13, FUENTE_FUERTE, color(Config.Interfaz.TextoSuave))
 	dificultad.LayoutOrder = 2
 
 	-- Lo que se despliega al resaltar: lema, ventajas y debilidad.

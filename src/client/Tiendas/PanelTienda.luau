@@ -21,6 +21,7 @@ local Config = require(Shared.Tiendas.Config)
 local Estadisticas = require(Shared.Naves.Estadisticas)
 local Mejoras = require(Shared.Naves.Datos.Mejoras)
 local Objetos = require(Shared.Exploracion.Datos.Objetos)
+local Texto = require(Shared.Utilidades.Texto)
 local Avisos = require(script.Parent.Parent.Exploracion.Avisos)
 local Estilo = require(script.Parent.Parent.Exploracion.Estilo)
 local ServicioDatos = require(script.Parent.Parent.Servicios.ServicioDatos)
@@ -323,7 +324,7 @@ function PanelTienda.Abrir(modelo: Model)
 		seleccionado = datosTienda.Articulos[1]
 	end
 	if titulo then
-		titulo.Text = string.upper(datosTienda.Nombre)
+		titulo.Text = Texto.Mayusculas(datosTienda.Nombre)
 	end
 	if lema then
 		lema.Text = datosTienda.Lema

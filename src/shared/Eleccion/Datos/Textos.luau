@@ -19,7 +19,12 @@ export type TextosBando = {
 	Dificultad: string, -- etiqueta pequeña ("Más fácil para empezar")
 }
 
+local Texto = require(script.Parent.Parent.Parent.Utilidades.Texto)
+
 local Textos = {}
+
+-- Pasa a mayúsculas con las tildes bien (string.upper deja "MáS FáCIL"): úsala para todo texto en mayúsculas.
+Textos.Mayusculas = Texto.Mayusculas
 
 Textos.Titulo = "ELIGE TU BANDO"
 Textos.Subtitulo = "Esta decisión te acompañará siempre"
