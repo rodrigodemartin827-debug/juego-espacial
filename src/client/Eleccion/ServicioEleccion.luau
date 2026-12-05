@@ -33,6 +33,7 @@ local ServicioDatos = require(script.Parent.Parent.Servicios.ServicioDatos)
 local ServicioRed = require(script.Parent.Parent.Servicios.ServicioRed)
 local Bloqueo = require(script.Parent.Bloqueo)
 local Escena = require(script.Parent.Escena)
+local Iluminacion = require(script.Parent.Iluminacion)
 local Interfaz = require(script.Parent.Interfaz)
 local Reaparicion = require(script.Parent.Reaparicion)
 
@@ -138,14 +139,25 @@ end
 	devolverle los controles lo pone sobre el terreno (Reaparicion) y espera un fotograma, para que la gravedad del
 	planeta lo enganche ya de pie sobre el suelo.
 ]]
-local function desmontar()
+local function desmontar(bando: string?)
 	protegido("desmontar la escena", Escena.Destruir)
+	-- La luz, el cielo, la atmósfera y las nubes del juego vuelven exactamente como estaban.
+	protegido("devolver la luz del juego", Iluminacion.Restaurar)
 	protegido("desmontar la interfaz", Interfaz.Destruir)
+	-- Sobre el terreno: espera a que el personaje esté listo y el terreno cargado, lo pone 5 studs por encima del
+	-- suelo (o en la aparición de su bando si no hay suelo) y deja un fotograma antes de devolverle los controles.
+	local bandoActual = bando
+	if bandoActual == nil then
+		local datos = ServicioDatos.Obtener()
+		bandoActual = if datos then datos.Bando else nil
+	end
 	protegido("poner al personaje sobre el terreno", function()
-		Reaparicion.Colocar()
+		Reaparicion.Colocar(bandoActual)
 	end)
 	Reaparicion.EsperarFotogramas()
 	protegido("devolver los controles", Bloqueo.Desactivar)
+	-- Y durante unos segundos se vigila que no acabe bajo el terreno (si el servidor lo coloca más tarde).
+	protegido("vigilar que no quede enterrado", Reaparicion.Vigilar)
 	if Config.Interfaz.BarrasCine then
 		protegido("quitar las barras de cine", function()
 			Pantalla.Cine(false, 0)
@@ -155,6 +167,8 @@ local function desmontar()
 end
 
 local function mostrar()
+	-- Antes de tocar nada: se guarda la luz del juego y se pone el fondo negro de espacio (sin el cielo azul).
+	protegido("guardar la luz del juego", Iluminacion.Guardar)
 	Bloqueo.Activar(alPulsar)
 	conEscena = protegido("montar la escena 3D", Escena.Construir)
 	if not conEscena then
@@ -195,7 +209,7 @@ local function confirmar(bando: string)
 	local t = Config.Tiempos
 	task.wait(t.Celebracion)
 	Interfaz.Fundir(1, t.FundidoSalida)
-	desmontar()
+	desmontar(bando)
 	Flujo.Terminar(flujo)
 	task.wait(t.NegroMantenido)
 	Interfaz.Fundir(0, t.FundidoVuelta)
