@@ -153,7 +153,7 @@ local function crearCasilla(padre: Instance, id: string, tamano: number, posicio
 	-- Tecla.
 	local tecla = if hab.Tecla == "Click" then "Click" else hab.Tecla
 	local textoTecla =
-		etiqueta(boton, if Calidad.EsMovil then "" else tecla, UDim2.new(0.5, 0, 0.3, 0), UDim2.new(0, 4, 0, 2))
+		etiqueta(boton, if Calidad.EsMovil then "" else tecla, UDim2.fromScale(0.5, 0.3), UDim2.fromOffset(4, 2))
 	textoTecla.TextXAlignment = Enum.TextXAlignment.Left
 	textoTecla.TextColor3 = Utiles.Hex(colores.Nucleo)
 
@@ -309,7 +309,7 @@ function Interfaz.Iniciar(alPulsar: (id: string) -> ())
 	contenedor.Parent = gui
 
 	barraVida, textoVida =
-		crearBarra(contenedor, UDim2.new(1, 0, 0, 22), UDim2.new(0.5, 0, 0, 0), Color3.fromRGB(80, 220, 120))
+		crearBarra(contenedor, UDim2.new(1, 0, 0, 22), UDim2.fromScale(0.5, 0), Color3.fromRGB(80, 220, 120))
 	barraEnergia, textoEnergia =
 		crearBarra(contenedor, UDim2.new(1, 0, 0, 15), UDim2.new(0.5, 0, 0, 28), Utiles.Hex(Paleta.Rayo.Principal))
 

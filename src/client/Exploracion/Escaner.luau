@@ -31,7 +31,6 @@ local Escaner = {}
 
 local ACCION = "EscanerDeMano"
 
-local pantalla: ScreenGui? = nil
 local marcoBarra: Frame? = nil
 local relleno: Frame? = nil
 local textoBarra: TextLabel? = nil
@@ -51,7 +50,6 @@ end
 local function construirBarra()
 	local nueva = Estilo.Pantalla("EscanerHUD", 17)
 	nueva.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	pantalla = nueva
 
 	local marco = Estilo.Panel(
 		nueva,

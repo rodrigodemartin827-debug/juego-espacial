@@ -21,7 +21,6 @@ local COLORES: { [string]: Color3 } = {
 	Info = Estilo.CIAN,
 }
 
-local pantalla: ScreenGui? = nil
 local lista: Frame? = nil
 
 local function asegurar(): Frame
@@ -30,7 +29,6 @@ local function asegurar(): Frame
 	end
 	local nueva = Estilo.Pantalla("AvisosExploracion", 25)
 	nueva.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	pantalla = nueva
 
 	local contenedor = Instance.new("Frame")
 	contenedor.BackgroundTransparency = 1

@@ -406,7 +406,7 @@ function PanelTienda.Iniciar()
 
 	local derecha = Instance.new("Frame")
 	derecha.BackgroundTransparency = 1
-	derecha.Position = UDim2.new(0, anchoLista + 26, 0, 52)
+	derecha.Position = UDim2.fromOffset(anchoLista + 26, 52)
 	derecha.Size = UDim2.new(1, -(anchoLista + 40), 1, -64)
 	derecha.Parent = marco
 	detalle = derecha

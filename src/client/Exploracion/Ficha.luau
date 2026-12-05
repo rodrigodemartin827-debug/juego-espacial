@@ -79,7 +79,7 @@ function Ficha.Mostrar(idEspecie: string, nuevo: boolean, xp: number, monedas: n
 	local ancho = if Estilo.EsMovil then 260 else 330
 	local alto = 150 + #especie.Datos * (Estilo.Texto(13) + 8) + (if nuevo then 24 else 0)
 
-	local marco = Estilo.Panel(crearPantalla(), UDim2.fromOffset(ancho, alto), UDim2.new(1.1, 0, 0.5, 0), colorRareza)
+	local marco = Estilo.Panel(crearPantalla(), UDim2.fromOffset(ancho, alto), UDim2.fromScale(1.1, 0.5), colorRareza)
 	marco.AnchorPoint = Vector2.new(1, 0.5)
 	actual = marco
 

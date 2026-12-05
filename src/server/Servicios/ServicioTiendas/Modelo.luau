@@ -398,7 +398,7 @@ function Modelo.Construir(idTienda: string, origen: CFrame): Model
 
 	-- Interior: mostrador de pared a pared (no se puede entrar), estanterías y luz.
 	local anchoInterior = mitad * 2 - 2
-	local mostrador = parte(
+	parte(
 		modelo,
 		origen,
 		"Mostrador",
