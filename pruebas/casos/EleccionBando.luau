@@ -10,6 +10,8 @@
 	Lo que hace el servidor al elegir (validación, guardado, protección del personaje) está en Integracion.
 ]]
 
+local fs = require("@lune/fs")
+
 local Entorno = require("../infraestructura/Entorno")
 
 local function cargar(ruta: string)
@@ -68,6 +70,8 @@ return function(Marco)
 	local Encuadre = cargar("Eleccion.Encuadre")
 	local Grieta = cargar("Eleccion.Grieta")
 	local Superficie = cargar("Eleccion.Superficie")
+	local Suelo = cargar("Eleccion.Suelo")
+	local Texto = cargar("Utilidades.Texto")
 	local Config = cargar("Eleccion.Config")
 	local Textos = cargar("Eleccion.Datos.Textos")
 	local Recetas = cargar("Eleccion.Datos.EfectosEleccion")
@@ -949,5 +953,156 @@ return function(Marco)
 			Marco.verdadero(r.AlturaRayo > r.AlturaSobreSuelo, "el rayo debe salir por encima de la cabeza")
 			Marco.verdadero(r.LargoRayo > r.AlturaRayo * 2, "el rayo debe llegar bastante por debajo del personaje")
 		end)
+	end)
+	Marco.grupo("Elección de bando: mayúsculas con tilde", function()
+		Marco.prueba("las tildes, la diéresis y la eñe pasan a mayúsculas (antes salía «MáS FáCIL»)", function()
+			Marco.igual(Texto.Mayusculas("Más fácil para empezar"), "MÁS FÁCIL PARA EMPEZAR")
+			Marco.igual(Texto.Mayusculas("áéíóú ñ ü"), "ÁÉÍÓÚ Ñ Ü")
+			Marco.igual(Texto.Mayusculas("Estación Pingüino Año"), "ESTACIÓN PINGÜINO AÑO")
+			Marco.igual(Texto.Mayusculas("YA EN MAYÚSCULAS"), "YA EN MAYÚSCULAS", "lo que ya está bien no cambia")
+			Marco.igual(Texto.Mayusculas(""), "")
+			Marco.igual(
+				Textos.Mayusculas("más fácil"),
+				"MÁS FÁCIL",
+				"los textos de la elección tienen la misma función"
+			)
+		end)
+
+		Marco.prueba("los textos de la pantalla quedan bien en mayúsculas", function()
+			for bando, t in Textos.Bandos do
+				local texto = Textos.Mayusculas(t.Dificultad)
+				-- Una a una (en UTF-8 son dos bytes: un patrón [áé...] no sirve).
+				for _, minuscula in { "á", "é", "í", "ó", "ú", "ñ", "ü" } do
+					Marco.esNil(string.find(texto, minuscula, 1, true), `{bando}: queda «{minuscula}» en «{texto}»`)
+				end
+			end
+			Marco.igual(Textos.Mayusculas(Textos.Bandos.Humanos.Dificultad), "MÁS FÁCIL PARA EMPEZAR")
+		end)
+
+		Marco.prueba("ningún texto de la interfaz usa string.upper (no sabe de tildes)", function()
+			local malos = {}
+			local function revisar(carpeta)
+				for _, nombre in fs.readDir(carpeta) do
+					local ruta = `{carpeta}/{nombre}`
+					if fs.isDir(ruta) then
+						revisar(ruta)
+					elseif string.sub(nombre, -5) == ".luau" and ruta ~= "src/shared/Utilidades/Texto.luau" then
+						for numero, linea in string.split(fs.readFile(ruta), "\n") do
+							local codigo = string.match(linea, "^(.-)%-%-") or linea
+							if
+								string.find(codigo, "string.upper", 1, true) or string.find(codigo, ":upper()", 1, true)
+							then
+								table.insert(malos, `{ruta}:{numero}`)
+							end
+						end
+					end
+				end
+			end
+			revisar("src")
+			Marco.igual(#malos, 0, `usa Texto.Mayusculas en: {table.concat(malos, ", ")}`)
+		end)
+	end)
+
+	Marco.grupo("Elección de bando: la luz del juego vuelve como estaba", function()
+		local fuente = fs.readFile("src/client/Eleccion/Iluminacion.luau")
+
+		Marco.prueba("toda propiedad de luz que cambia la escena se guarda y se devuelve", function()
+			local inicio = string.find(fuente, "local PROPIEDADES = {", 1, true)
+			Marco.distinto(inicio, nil, "no se encuentra la lista PROPIEDADES")
+			local lista = string.match(fuente, "local PROPIEDADES = (%b{})")
+			for propiedad in Config.Iluminacion.Escena do
+				Marco.verdadero(
+					string.find(lista, `"{propiedad}"`, 1, true) ~= nil,
+					`la escena cambia {propiedad} pero no se guarda para devolverla`
+				)
+			end
+		end)
+
+		Marco.prueba("la escena es de espacio negro: sin luz ambiente y con cielo propio sin sol ni luna", function()
+			local escena = Config.Iluminacion.Escena
+			Marco.igual(escena.Ambient, "#000000")
+			Marco.igual(escena.OutdoorAmbient, "#000000")
+			Marco.verdadero(Config.Iluminacion.Cielo.Estrellas > 0)
+			Marco.contiene(fuente, "CelestialBodiesShown = false")
+			-- Aparta el cielo y la atmósfera del juego (el cielo azul se colaba) y apaga las nubes.
+			Marco.contiene(fuente, 'IsA("Sky")')
+			Marco.contiene(fuente, 'IsA("Atmosphere")')
+			Marco.contiene(fuente, '"Clouds"')
+		end)
+
+		Marco.prueba("los efectos que no se apagan son justo los de la escena y los de los VFX", function()
+			local creados = {
+				EleccionColor = "src/client/Eleccion/Bloqueo.luau",
+				EleccionResplandor = "src/client/Eleccion/Escena.luau",
+				VFX_Color = "src/client/VFX/Pantalla.luau",
+				VFX_Blur = "src/client/VFX/Pantalla.luau",
+			}
+			Marco.igual(#Config.Iluminacion.EfectosPropios, 4)
+			for _, nombre in Config.Iluminacion.EfectosPropios do
+				local archivo = creados[nombre]
+				Marco.distinto(archivo, nil, `{nombre}: ¿quién lo crea?`)
+				Marco.contiene(fs.readFile(archivo), `"{nombre}"`, `{nombre} ya no se llama así en {archivo}`)
+			end
+		end)
+
+		Marco.prueba("en la pantalla de elección solo Iluminacion escribe propiedades de Lighting", function()
+			local malos = {}
+			for _, nombre in fs.readDir("src/client/Eleccion") do
+				if nombre ~= "Iluminacion.luau" then
+					for numero, linea in string.split(fs.readFile(`src/client/Eleccion/{nombre}`), "\n") do
+						local codigo = string.match(linea, "^(.-)%-%-") or linea
+						if
+							string.find(codigo, "Lighting%.[%w_]+%s*=[^=]")
+							or string.find(codigo, "%(Lighting :: any%)%[")
+						then
+							table.insert(malos, `{nombre}:{numero}`)
+						end
+					end
+				end
+			end
+			Marco.igual(#malos, 0, `cambian Lighting sin guardarlo: {table.concat(malos, ", ")}`)
+			-- Y el servicio guarda antes de montar la escena y devuelve al desmontarla.
+			local servicio = fs.readFile("src/client/Eleccion/ServicioEleccion.luau")
+			Marco.contiene(servicio, "Iluminacion.Guardar")
+			Marco.contiene(servicio, "Iluminacion.Restaurar")
+		end)
+	end)
+
+	Marco.grupo("Elección de bando: no quedar enterrado al elegir deprisa", function()
+		local r = Config.Reaparicion
+
+		Marco.prueba("de pie sobre el suelo no está enterrado; por debajo del terreno, sí", function()
+			Marco.falso(Suelo.Enterrado(r.AlturaRaiz, r.AlturaRaiz, r.Tolerancia), "de pie")
+			Marco.falso(Suelo.Enterrado(r.AlturaRaiz + 6, r.AlturaRaiz, r.Tolerancia), "saltando")
+			Marco.falso(
+				Suelo.Enterrado(r.AlturaRaiz - r.Tolerancia * 0.5, r.AlturaRaiz, r.Tolerancia),
+				"bajando un escalón"
+			)
+			Marco.verdadero(Suelo.Enterrado(0.5, r.AlturaRaiz, r.Tolerancia), "con las piernas dentro del terreno")
+			Marco.verdadero(Suelo.Enterrado(-2, r.AlturaRaiz, r.Tolerancia), "solo asoma el gorro")
+			Marco.falso(Suelo.Enterrado(0 / 0, r.AlturaRaiz, r.Tolerancia), "sin dato no se hace nada")
+		end)
+
+		Marco.prueba("se coloca 5 studs por encima del suelo, a lo largo del arriba del planeta", function()
+			local d = Suelo.Destino({ 10, 20, 30 }, { 0, 1, 0 }, r.AlturaSobreSuelo)
+			Marco.igualProfundo(d, { 10, 25, 30 })
+			local inclinado = Suelo.Destino({ 0, 0, 0 }, { 0.6, 0.8, 0 }, 5)
+			Marco.verdadero(math.abs(inclinado[1] - 3) < 1e-9 and math.abs(inclinado[2] - 4) < 1e-9)
+			Marco.igual(r.AlturaSobreSuelo, 5)
+		end)
+
+		Marco.prueba(
+			"espera al personaje y al terreno, y vigila después por si el servidor lo coloca tarde",
+			function()
+				Marco.verdadero(r.EsperaRaiz >= 5, "hay que esperar a que el personaje tenga raíz")
+				Marco.verdadero(r.FotogramasCarga >= 2 and r.FotogramasCarga <= 5, "2 o 3 fotogramas para el terreno")
+				Marco.verdadero(r.FotogramasEspera >= 1, "un fotograma antes de devolver los controles")
+				Marco.verdadero(r.EsperaDesanclaje > 0)
+				Marco.verdadero(r.Vigilancia >= 5, "la vigilancia debe durar lo que tarda la colocación del servidor")
+				Marco.verdadero(r.IntervaloVigilancia > 0 and r.IntervaloVigilancia <= 0.5)
+				-- Recolocar a alguien de pie no debe ocurrir: lo que se le suma debe superar la tolerancia de "enterrado".
+				Marco.falso(Suelo.Enterrado(r.AlturaSobreSuelo, r.AlturaRaiz, r.Tolerancia))
+			end
+		)
 	end)
 end
