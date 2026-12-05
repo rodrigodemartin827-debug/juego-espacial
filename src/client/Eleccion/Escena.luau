@@ -41,42 +41,21 @@ local Recursos = require(Shared.Combate.Datos.Recursos)
 local Calidad = require(script.Parent.Parent.VFX.Calidad)
 local Gestor = require(script.Parent.Parent.VFX.Gestor)
 local Utiles = require(script.Parent.Parent.VFX.Utiles)
+local Planeta = require(script.Parent.Planeta)
 
 local Escena = {}
 
 local NOMBRE_PASO = "EleccionEscena"
 
-local MATERIALES: { [string]: Enum.Material } = {
-	Plastico = Enum.Material.SmoothPlastic,
-	Neon = Enum.Material.Neon,
-	Roca = Enum.Material.Slate,
-	Hielo = Enum.Material.Glacier,
-	Arena = Enum.Material.Sand,
-	Cesped = Enum.Material.Grass,
-	Basalto = Enum.Material.Basalt,
-}
+-- Materiales por nombre (los mismos que los planetas).
+local MATERIALES = Planeta.MATERIALES
 
 -- ===== Tipos internos =====
 
 -- Una pieza que se mueve con algo (un planeta, una figura...): su posición relativa y su tamaño de base.
 type Pieza = { Parte: BasePart, Relativo: CFrame, Tamano: Vector3 }
 
-type Planeta = {
-	Bando: string,
-	Datos: Config.Planeta,
-	Centro: Vector3, -- en el mundo
-	Eje: Vector3,
-	Suelo: { Pieza }, -- núcleo, continentes, polos...
-	Nubes: { Pieza },
-	Envoltura: { Pieza }, -- atmósfera y halo (no giran: son esferas)
-	Atmosfera: BasePart,
-	Halo: BasePart,
-	Luz: PointLight?,
-	BrilloLuz: number,
-	Escala: number, -- escala actual (suavizada)
-	EscalaAplicada: number, -- la última que se aplicó a los tamaños
-	Golpe: number, -- escala extra del golpe de la confirmación (decae sola)
-}
+type Planeta = Planeta.Planeta
 
 -- Una capa de cintas de luz: sus Beams, sus datos y los adjuntos por los que pasa (los bordes tienen los suyos).
 type Capa = { Beams: { Beam }, Datos: any, Adjuntos: { Attachment } }
@@ -124,6 +103,9 @@ local grietaCapas: { Capa } = {}
 local ramasAdjuntos: { { Attachment } } = {}
 local ramasCapas: { { Capa } } = {}
 local grietaLuz: PointLight? = nil
+local ultimoLatido = -1 -- número del último latido (para lanzar su destello una sola vez)
+local cajasEscena: { Encuadre.Caja } = {} -- lo que tiene que verse entero (ver Encuadre.CajasEscena)
+local resplandor: BloomEffect? = nil
 local grietaApertura = 1
 local grietaSurge = 0 -- empuje extra de la apertura (resaltar / confirmar); decae solo
 local proximoChispazo = 0
@@ -193,105 +175,6 @@ end
 
 local function otroBando(bando: string): string
 	return if bando == Config.Orden[1] then Config.Orden[2] else Config.Orden[1]
-end
-
--- ===== Planetas =====
-
--- Una esfera pegada a la superficie (continente, polo, nube...): sobresale `Elevacion` por encima del planeta.
-local function mancha(padre: Instance, radio: number, datos: Config.Mancha, nombre: string): Pieza
-	local r = datos.Tamano * radio
-	local direccion = v3(datos.Direccion)
-	direccion = if direccion.Magnitude > 1e-3 then direccion.Unit else Vector3.yAxis
-	local distancia = radio * (1 + datos.Elevacion) - r
-	local parte = nuevaParte(nombre, Enum.PartType.Ball, padre)
-	parte.Color = color(datos.Color)
-	parte.Material = MATERIALES[datos.Material or "Plastico"] or Enum.Material.SmoothPlastic
-	parte.Transparency = datos.Transparencia or 0
-	local tamano = Vector3.one * (r * 2)
-	parte.Size = tamano
-	return { Parte = parte, Relativo = CFrame.new(direccion * distancia), Tamano = tamano }
-end
-
-local function construirPlaneta(bando: string, datos: Config.Planeta, padre: Instance): Planeta
-	local modelo = Instance.new("Model")
-	modelo.Name = `Planeta_{bando}`
-	modelo.Parent = padre
-
-	local radio = datos.Radio
-	local nucleo = nuevaParte("Nucleo", Enum.PartType.Ball, modelo)
-	nucleo.Color = color(datos.Color)
-	nucleo.Material = MATERIALES[datos.Material or "Plastico"] or Enum.Material.SmoothPlastic
-	nucleo.Size = Vector3.one * radio * 2
-	local suelo: { Pieza } = { { Parte = nucleo, Relativo = CFrame.identity, Tamano = nucleo.Size } }
-	for indice, datosMancha in datos.Manchas do
-		table.insert(suelo, mancha(modelo, radio, datosMancha, `Mancha{indice}`))
-	end
-
-	local nubes: { Pieza } = {}
-	for indice, datosNube in datos.Nubes do
-		table.insert(nubes, mancha(modelo, radio, datosNube, `Nube{indice}`))
-	end
-
-	-- Atmósfera: el material ForceField brilla en el borde (efecto fresnel), justo como una atmósfera vista desde
-	-- el espacio. El halo es un resplandor muy tenue alrededor.
-	local atmosfera = nuevaParte("Atmosfera", Enum.PartType.Ball, modelo)
-	atmosfera.Material = Enum.Material.ForceField
-	atmosfera.Color = color(datos.Atmosfera.Color)
-	atmosfera.Transparency = datos.Atmosfera.Transparencia
-	atmosfera.Size = Vector3.one * radio * 2 * datos.Atmosfera.Escala
-	local halo = nuevaParte("Halo", Enum.PartType.Ball, modelo)
-	halo.Material = Enum.Material.Neon
-	halo.Color = color(datos.Halo.Color)
-	halo.Transparency = datos.Halo.Transparencia
-	halo.Size = Vector3.one * radio * 2 * datos.Halo.Escala
-
-	local eje = v3(datos.Eje)
-	return {
-		Bando = bando,
-		Datos = datos,
-		Centro = mundo(datos.Posicion),
-		Eje = if eje.Magnitude > 1e-3 then eje.Unit else Vector3.yAxis,
-		Suelo = suelo,
-		Nubes = nubes,
-		Envoltura = {
-			{ Parte = atmosfera, Relativo = CFrame.identity, Tamano = atmosfera.Size },
-			{ Parte = halo, Relativo = CFrame.identity, Tamano = halo.Size },
-		},
-		Atmosfera = atmosfera,
-		Halo = halo,
-		Luz = nil,
-		BrilloLuz = 0,
-		Escala = 1,
-		EscalaAplicada = 1,
-		Golpe = 0,
-	}
-end
-
--- Coloca las piezas de un planeta (giro y escala) usando BulkMoveTo: una sola llamada para todas.
-local function colocarPlaneta(planeta: Planeta, partes: { BasePart }, marcos: { CFrame })
-	local escala = planeta.Escala + planeta.Golpe
-	local cambiarTamano = math.abs(escala - planeta.EscalaAplicada) > 0.002
-	local giroSuelo = CFrame.fromAxisAngle(planeta.Eje, tiempo * math.pi * 2 / planeta.Datos.VueltaSegundos)
-	local giroNubes = CFrame.fromAxisAngle(planeta.Eje, tiempo * math.pi * 2 / planeta.Datos.NubesVuelta)
-	local centro = CFrame.new(planeta.Centro)
-
-	local function poner(lista: { Pieza }, giro: CFrame)
-		for _, pieza in lista do
-			local relativo = pieza.Relativo
-			local escalado = CFrame.new(relativo.Position * escala) * relativo.Rotation
-			table.insert(partes, pieza.Parte)
-			table.insert(marcos, centro * giro * escalado)
-			if cambiarTamano then
-				pieza.Parte.Size = pieza.Tamano * escala
-			end
-		end
-	end
-	poner(planeta.Suelo, giroSuelo)
-	poner(planeta.Nubes, giroNubes)
-	poner(planeta.Envoltura, CFrame.identity)
-	if cambiarTamano then
-		planeta.EscalaAplicada = escala
-	end
 end
 
 -- ===== Sol y agujero negro =====
@@ -550,6 +433,26 @@ local function construirGrieta(padre: Instance)
 	vacio.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
 	vacio.Parent = emisora
 
+	-- Destellos blancos: chispas grandes y breves que salpican la grieta.
+	local destellos = Instance.new("ParticleEmitter")
+	destellos.Texture = Recursos.Texturas.Destello
+	destellos.Color = ColorSequence.new(color(datos.Destellos.Color))
+	destellos.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.15, 2.4),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	destellos.Transparency = NumberSequence.new(0)
+	destellos.Lifetime = NumberRange.new(0.12, 0.28)
+	destellos.Speed = NumberRange.new(0)
+	destellos.Rotation = NumberRange.new(0, 360)
+	destellos.LightEmission = 1
+	destellos.LightInfluence = 0
+	destellos.Rate = datos.Destellos.Tasa * factor
+	destellos.Shape = Enum.ParticleEmitterShape.Box
+	destellos.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	destellos.Parent = emisora
+
 	-- Zumbido de la grieta (si hay sonido asignado en Recursos).
 	local idSonido = Recursos.Sonidos.EleccionAmbiente
 	if idSonido ~= nil and idSonido ~= "" then
@@ -580,6 +483,20 @@ local function moverGrieta(dt: number)
 	local fase = (tiempo % datos.PeriodoLatido) / datos.PeriodoLatido
 	local latido = math.exp(-fase * 7) + 0.25 * math.exp(-math.max(fase - 0.18, 0) * 9) * (if fase > 0.18 then 1 else 0)
 
+	-- En cada latido, un destello blanco en el centro de la grieta (receta Eleccion_Grieta_Latido).
+	local numeroLatido = math.floor(tiempo / datos.PeriodoLatido)
+	if numeroLatido ~= ultimoLatido then
+		ultimoLatido = numeroLatido
+		local haciaCamara = marcoEscena.Position - grietaCentro
+		Gestor.Reproducir("Eleccion_Grieta_Latido", "Impacto", {
+			Origen = grietaCentro,
+			Punto = grietaCentro,
+			Direccion = if haciaCamara.Magnitude > 1e-3 then haciaCamara.Unit else Vector3.zAxis,
+			EsLocal = true,
+			DistanciaMaxima = 1000,
+		})
+	end
+
 	for indice, punto in puntos do
 		grietaAdjuntos[indice].Position = Vector3.new(punto.X, punto.Y, punto.Z)
 	end
@@ -606,9 +523,14 @@ local function moverGrieta(dt: number)
 		end
 		if actualizarGrosor then
 			local base = datosCapa.Grosor * (1 + (datosCapa.Pulso or 0) * latido) * (0.8 + 0.2 * grietaApertura)
+			-- Las capas que emiten luz suben de brillo con cada latido (el vacío no: es negro).
+			local brillo = if datosCapa.Emite == false
+				then 1
+				else (datosCapa.Brillo or 1) * (1 + (datos.BrilloLatido or 0) * latido)
 			for indice, cinta in capa.Beams do
 				cinta.Width0 = base * puntos[indice].Grosor
 				cinta.Width1 = base * puntos[indice + 1].Grosor
+				cinta.Brightness = brillo
 			end
 		end
 	end
@@ -946,10 +868,13 @@ local function colocarCamara(dt: number)
 	end
 	local cam = Config.Camara
 	local tamano = camara.ViewportSize
-	camara.FieldOfView = Encuadre.CampoVertical(
+	-- Toda la escena entera, con margen en cada borde (arriba y abajo, además, lo que tapan las barras de cine).
+	local barras = if Config.Interfaz.BarrasCine then cam.AltoBarrasCine else 0
+	camara.FieldOfView = Encuadre.CampoParaContenido(
 		if tamano.Y > 0 then tamano.X / tamano.Y else 16 / 9,
-		cam.MitadAnchoVisible,
-		cam.DistanciaReferencia,
+		cajasEscena,
+		{ Lados = cam.Margenes.Lados, Arriba = cam.Margenes.Arriba + barras, Abajo = cam.Margenes.Abajo + barras },
+		cam.GiroResaltado,
 		cam.CampoMinimo,
 		cam.CampoMaximo
 	)
@@ -1027,22 +952,13 @@ local function paso(dt: number)
 		if not congelada then
 			planeta.Golpe = acercar(planeta.Golpe, 0, 5, dt)
 		end
-		colocarPlaneta(planeta, movidas, destinos)
+		Planeta.Colocar(planeta, tiempo, movidas, destinos)
 
 		-- Luz y atmósfera: más intensas en el lado resaltado, más tenues en el otro.
 		local f = foco[bando] or 0
 		local otro = foco[otroBando(bando)] or 0
 		local apagado = if elegido then (if bando == elegido then 0 else 1) else otro
-		if planeta.Luz then
-			local brillo = planeta.BrilloLuz * (1 + 0.5 * f) * (1 - (1 - esc.LuzApagada) * apagado)
-			planeta.Luz.Brightness = brillo
-		end
-		local datos = planeta.Datos
-		-- Transparencia 1 = sin atmósfera (no se enciende al resaltar).
-		if datos.Atmosfera.Transparencia < 1 then
-			planeta.Atmosfera.Transparency = math.clamp(datos.Atmosfera.Transparencia - 0.08 * f + 0.4 * apagado, 0, 1)
-		end
-		planeta.Halo.Transparency = math.clamp(datos.Halo.Transparencia - 0.05 * f + 0.06 * apagado, 0, 1)
+		Planeta.Iluminar(planeta, f, apagado, esc.LuzApagada)
 	end
 	if not congelada then
 		moverRafagas(movidas, destinos)
@@ -1092,7 +1008,7 @@ function Escena.Construir()
 	marcoEscena = CFrame.new(v3(Config.Camara.Origen))
 	tiempo, congeladaHasta, acercamiento, giroCamara = 0, 0, 0, 0
 	resaltado, elegido, anticipando = nil, nil, nil
-	grietaApertura, grietaSurge, ultimoGrosor = 1, 0, -1
+	grietaApertura, grietaSurge, ultimoGrosor, ultimoLatido = 1, 0, -1, -1
 	proximoChispazo = 0.8
 	table.clear(foco)
 
@@ -1102,8 +1018,23 @@ function Escena.Construir()
 	-- Mientras la escena está montada, la cámara y la luz son suyas (ver Config.AtributoEnPantalla).
 	Players.LocalPlayer:SetAttribute(Config.AtributoEnPantalla, true)
 
-	planetas.Humanos = construirPlaneta("Humanos", Config.PlanetaHumanos, raiz)
-	planetas.Monstruos = construirPlaneta("Monstruos", Config.PlanetaMonstruos, raiz)
+	cajasEscena = Encuadre.CajasEscena(Config)
+	local camaraEscena = marcoEscena.Position
+	local datosPlanetas: { [string]: Config.Planeta } =
+		{ Humanos = Config.PlanetaHumanos, Monstruos = Config.PlanetaMonstruos }
+	for bando, datos in datosPlanetas do
+		local centro = mundo(datos.Posicion)
+		planetas[bando] = Planeta.Construir(bando, datos, centro, camaraEscena - centro, raiz)
+	end
+
+	-- Resplandor sutil de la escena (halos, lava y grieta); se quita al desmontarla.
+	local bloom = Instance.new("BloomEffect")
+	bloom.Name = "EleccionResplandor"
+	bloom.Intensity = Config.Iluminacion.Resplandor.Intensidad
+	bloom.Size = Config.Iluminacion.Resplandor.Tamano
+	bloom.Threshold = Config.Iluminacion.Resplandor.Umbral
+	bloom.Parent = Lighting
+	resplandor = bloom
 	construirSol(raiz)
 	construirAgujeroNegro(raiz)
 	construirGrieta(raiz)
@@ -1250,6 +1181,10 @@ function Escena.Destruir()
 	grietaRamas = {}
 	grietaForma = nil
 	grietaLuz = nil
+	if resplandor then
+		resplandor:Destroy()
+		resplandor = nil
+	end
 	resaltado, elegido, anticipando = nil, nil, nil
 end
 

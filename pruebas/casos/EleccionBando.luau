@@ -67,6 +67,7 @@ return function(Marco)
 	local Flujo = cargar("Eleccion.Flujo")
 	local Encuadre = cargar("Eleccion.Encuadre")
 	local Grieta = cargar("Eleccion.Grieta")
+	local Superficie = cargar("Eleccion.Superficie")
 	local Config = cargar("Eleccion.Config")
 	local Textos = cargar("Eleccion.Datos.Textos")
 	local Recetas = cargar("Eleccion.Datos.EfectosEleccion")
@@ -220,6 +221,45 @@ return function(Marco)
 			Marco.igual(Flujo.AlRecibirDatos(flujo, { Bando = "Humanos" }), "Nada")
 		end)
 
+		Marco.prueba("un solo clic (pulsar y soltar en el mismo lado) elige a la primera", function()
+			local flujo = flujoEnPantalla()
+			Marco.verdadero(Flujo.Pulsar(flujo, "Humanos"))
+			Marco.igual(Flujo.Soltar(flujo, "Humanos"), "Humanos", "el primer clic ya elige")
+			Marco.verdadero(Flujo.Elegir(flujo, "Humanos", 0))
+			-- Si además llega el Activated del botón de Roblox, no se envía otra vez.
+			Marco.falso(Flujo.Elegir(flujo, "Humanos", 0))
+		end)
+
+		Marco.prueba("pasar el ratón por encima antes del clic no se come el clic", function()
+			local flujo = flujoEnPantalla()
+			Flujo.Resaltar(flujo, "Monstruos") -- MouseEnter
+			Flujo.Resaltar(flujo, nil) -- sale
+			Flujo.Resaltar(flujo, "Monstruos") -- vuelve
+			Marco.verdadero(Flujo.Pulsar(flujo, "Monstruos"))
+			Marco.igual(Flujo.Soltar(flujo, "Monstruos"), "Monstruos")
+		end)
+
+		Marco.prueba("pulsar en un lado y soltar en el otro (o fuera) no elige nada", function()
+			local flujo = flujoEnPantalla()
+			Flujo.Pulsar(flujo, "Humanos")
+			Marco.esNil(Flujo.Soltar(flujo, "Monstruos"))
+			Flujo.Pulsar(flujo, "Humanos")
+			Marco.esNil(Flujo.Soltar(flujo, nil))
+			Marco.esNil(Flujo.Soltar(flujo, "Humanos"), "soltar sin haber pulsado no elige")
+			Marco.igual(flujo.Estado, "Eligiendo")
+		end)
+
+		Marco.prueba("no se anota una pulsación si no se puede elegir o el bando no vale", function()
+			local flujo = Flujo.nuevo(ESPERA)
+			Marco.falso(Flujo.Pulsar(flujo, "Humanos"), "sin pantalla todavía")
+			Flujo.AlRecibirDatos(flujo, { Bando = "Ninguno" })
+			Marco.falso(Flujo.Pulsar(flujo, "Piratas"))
+			Marco.falso(Flujo.Pulsar(flujo, "Ninguno"))
+			Flujo.Pulsar(flujo, "Humanos")
+			Flujo.Elegir(flujo, "Humanos", 0) -- p. ej. con Intro mientras el dedo seguía abajo
+			Marco.esNil(Flujo.Soltar(flujo, "Humanos"), "esperando al servidor, soltar no hace nada")
+		end)
+
 		Marco.prueba("teclado y mando se mueven entre los bandos sin salirse", function()
 			local orden = Config.Orden
 			Marco.igual(Flujo.Vecino(orden, nil, -1), orden[1])
@@ -234,60 +274,155 @@ return function(Marco)
 
 	Marco.grupo("Elección de bando: encuadre en PC y móvil", function()
 		local cam = Config.Camara
+		local barras = if Config.Interfaz.BarrasCine then cam.AltoBarrasCine else 0
+		local margenes =
+			{ Lados = cam.Margenes.Lados, Arriba = cam.Margenes.Arriba + barras, Abajo = cam.Margenes.Abajo + barras }
+		local cajas = Encuadre.CajasEscena(Config)
 		local function campo(aspecto)
-			return Encuadre.CampoVertical(aspecto, cam.MitadAnchoVisible, cam.DistanciaReferencia, 1, 179)
+			return Encuadre.CampoParaContenido(
+				aspecto,
+				cajas,
+				margenes,
+				cam.GiroResaltado,
+				cam.CampoMinimo,
+				cam.CampoMaximo
+			)
 		end
 
-		Marco.prueba("el ancho de la escena cabe en cualquier proporción de pantalla", function()
-			for _, aspecto in { 4 / 3, 16 / 10, 16 / 9, 19.5 / 9, 21 / 9 } do
-				local grados = Encuadre.CampoVertical(
-					aspecto,
-					cam.MitadAnchoVisible,
-					cam.DistanciaReferencia,
-					cam.CampoMinimo,
-					cam.CampoMaximo
-				)
-				-- Mitad del ancho visible a la distancia de referencia con ese campo vertical.
-				local mitad = math.tan(math.rad(grados) / 2) * aspecto * cam.DistanciaReferencia
-				Marco.verdadero(
-					mitad >= cam.MitadAnchoVisible - 0.01 or grados >= cam.CampoMaximo,
-					`aspecto {aspecto}: solo se ven {mitad} studs`
-				)
+		-- Dónde cae una caja en pantalla (de -1 a 1) con ese campo vertical y la cámara girada `giro` grados.
+		local function enPantalla(caja, grados, aspecto, giro)
+			local tanV = math.tan(math.rad(grados) / 2)
+			local d = -caja.Z
+			local desvio = math.tan(math.rad(giro))
+			local izquierda = ((caja.X - caja.MitadAncho) / d - desvio) / (tanV * aspecto)
+			local derecha = ((caja.X + caja.MitadAncho) / d + desvio) / (tanV * aspecto)
+			local abajo = (caja.Y - caja.MitadAlto) / d / tanV
+			local arriba = (caja.Y + caja.MitadAlto) / d / tanV
+			return izquierda, derecha, abajo, arriba
+		end
+
+		Marco.prueba(
+			"toda la escena se ve entera, con el margen pedido en cada borde, en cualquier pantalla",
+			function()
+				Marco.igual(#cajas, 7, "planetas, sol, agujero negro, grieta y las dos figuras")
+				-- Monitores, portátiles, tabletas y móviles apaisados (Roblox se juega en horizontal).
+				for _, aspecto in { 4 / 3, 16 / 10, 16 / 9, 19.5 / 9, 21 / 9, 2.4 } do
+					local grados = campo(aspecto)
+					Marco.verdadero(grados < cam.CampoMaximo, `aspecto {aspecto}: el campo llega al máximo y no cabe`)
+					for indice, caja in cajas do
+						local izquierda, derecha, abajo, arriba = enPantalla(caja, grados, aspecto, cam.GiroResaltado)
+						local limiteLados = 1 - 2 * margenes.Lados + 1e-6
+						Marco.verdadero(
+							izquierda >= -limiteLados and derecha <= limiteLados,
+							`aspecto {aspecto}: la caja {indice} se sale por un lado ({izquierda}, {derecha})`
+						)
+						Marco.verdadero(
+							arriba <= 1 - 2 * margenes.Arriba + 1e-6,
+							`aspecto {aspecto}: la caja {indice} se sale por arriba`
+						)
+						Marco.verdadero(
+							abajo >= -(1 - 2 * margenes.Abajo) - 1e-6,
+							`aspecto {aspecto}: la caja {indice} se sale por abajo`
+						)
+					end
+				end
+			end
+		)
+
+		Marco.prueba("la figura humana entra entera (antes la cortaba el borde izquierdo)", function()
+			local humana = cajas[6]
+			Marco.igual(humana.X, Config.FiguraHumanos.Posicion[1])
+			for _, aspecto in { 16 / 9, 19.5 / 9 } do
+				local izquierda = enPantalla(humana, campo(aspecto), aspecto, cam.GiroResaltado)
+				Marco.verdadero(izquierda >= -(1 - 2 * cam.Margenes.Lados) - 1e-6, `aspecto {aspecto}: {izquierda}`)
 			end
 		end)
 
-		Marco.prueba("las pantallas estrechas abren el campo y las anchas lo cierran, con límites", function()
-			Marco.verdadero(campo(4 / 3) > campo(16 / 9))
-			Marco.verdadero(campo(16 / 9) > campo(21 / 9))
-			Marco.igual(Encuadre.CampoVertical(0.3, 58, 78, 38, 78), 78, "en vertical se limita al máximo")
-			Marco.igual(Encuadre.CampoVertical(10, 58, 78, 38, 78), 38, "ultra panorámica: mínimo")
-			local porDefecto = Encuadre.CampoVertical(0 / 0, 58, 78, 38, 78)
-			Marco.verdadero(porDefecto >= 38 and porDefecto <= 78, "tamaño desconocido: valor razonable")
+		Marco.prueba("el margen es de al menos el 5 % en todos los bordes", function()
+			Marco.verdadero(cam.Margenes.Lados >= 0.05)
+			Marco.verdadero(cam.Margenes.Arriba >= 0.05)
+			Marco.verdadero(cam.Margenes.Abajo >= 0.05)
 		end)
 
-		Marco.prueba("los dos planetas caben enteros a lo ancho en el encuadre mínimo", function()
-			for _, planeta in { Config.PlanetaHumanos, Config.PlanetaMonstruos } do
-				local distancia = -planeta.Posicion[3]
-				local borde = math.abs(planeta.Posicion[1]) + planeta.Radio
-				local mitad = cam.MitadAnchoVisible * distancia / cam.DistanciaReferencia
-				Marco.verdadero(borde <= mitad, `un planeta se sale: borde {borde} > {mitad}`)
+		Marco.prueba(
+			"las pantallas estrechas abren el campo; los límites se respetan; tamaño desconocido, valor sano",
+			function()
+				Marco.verdadero(campo(4 / 3) > campo(16 / 9))
+				Marco.verdadero(campo(16 / 9) >= campo(21 / 9))
+				Marco.igual(
+					Encuadre.CampoParaContenido(0.2, cajas, margenes, 0, 38, 80),
+					80,
+					"en vertical se limita al máximo"
+				)
+				local lejos = { { X = 0, Y = 0, Z = -1000, MitadAncho = 1, MitadAlto = 1 } }
+				Marco.igual(
+					Encuadre.CampoParaContenido(16 / 9, lejos, margenes, 0, 38, 80),
+					38,
+					"algo pequeño: el mínimo"
+				)
+				local porDefecto = campo(0 / 0)
+				Marco.verdadero(porDefecto >= cam.CampoMinimo and porDefecto <= cam.CampoMaximo)
 			end
-		end)
+		)
 
-		Marco.prueba("la interfaz se adapta: compacta en móvil, normal en PC, apilada en vertical", function()
-			local pc = Encuadre.Disposicion(1920, 1080)
+		Marco.prueba("la interfaz se adapta: compacta en móvil, normal en PC", function()
+			local pc = Encuadre.Disposicion(1920, 1080, false, Config.Interfaz.Letra)
 			Marco.falso(pc.Compacta)
-			Marco.falso(pc.Vertical)
-			local movil = Encuadre.Disposicion(844, 390)
+			Marco.falso(pc.Movil)
+			local movil = Encuadre.Disposicion(844, 390, true, Config.Interfaz.Letra)
 			Marco.verdadero(movil.Compacta)
-			Marco.verdadero(movil.Escala >= 0.62, "el texto se tiene que poder leer")
-			local vertical = Encuadre.Disposicion(390, 844)
+			Marco.verdadero(movil.Movil)
+			local vertical = Encuadre.Disposicion(390, 844, true, Config.Interfaz.Letra)
 			Marco.verdadero(vertical.Vertical)
-			Marco.verdadero(vertical.AnchoPanel > movil.AnchoPanel, "en vertical los paneles ocupan todo el ancho")
 			local enorme = Encuadre.Disposicion(7680, 4320)
 			Marco.verdadero(enorme.Escala <= 1.6, "en una pantalla enorme no crece sin límite")
 			local nada = Encuadre.Disposicion(0, 0)
 			Marco.verdadero(nada.Escala > 0, "sin tamaño todavía no se rompe")
+		end)
+	end)
+
+	Marco.grupo("Elección de bando: letra legible en móvil", function()
+		local letra = Config.Interfaz.Letra
+		-- Los tamaños de diseño de los textos pequeños de la interfaz (ventajas, debilidad, aviso, dificultad...).
+		local PEQUENOS = { 13, 14, 15, 16, 17, 18, 20, 22 }
+
+		Marco.prueba("en móvil ningún texto baja de 14 px (antes se quedaba en unos 8)", function()
+			Marco.verdadero(letra.MinimoMovil >= 14)
+			for _, pantalla in { { 844, 390 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 1024, 768 } } do
+				local d = Encuadre.Disposicion(pantalla[1], pantalla[2], true, letra)
+				for _, base in PEQUENOS do
+					local tamano = Encuadre.TamanoLetra(base, d)
+					Marco.verdadero(tamano >= 14, `{pantalla[1]}x{pantalla[2]}: {base} -> {tamano} px`)
+				end
+			end
+		end)
+
+		Marco.prueba("una pantalla de menos de 600 de ancho cuenta como móvil aunque no sea táctil", function()
+			local d = Encuadre.Disposicion(560, 700, false, letra)
+			Marco.verdadero(d.Movil)
+			Marco.verdadero(Encuadre.TamanoLetra(13, d) >= 14)
+		end)
+
+		Marco.prueba("en PC la letra sigue la escala de la pantalla y tampoco se queda diminuta", function()
+			local grande = Encuadre.Disposicion(2560, 1440, false, letra)
+			Marco.verdadero(Encuadre.TamanoLetra(17, grande) > 17, "en una pantalla grande crece")
+			local pequena = Encuadre.Disposicion(1280, 720, false, letra)
+			Marco.igual(Encuadre.TamanoLetra(17, pequena), 17, "a 1280 x 720, el tamaño de diseño")
+			Marco.verdadero(
+				Encuadre.TamanoLetra(13, Encuadre.Disposicion(960, 600, false, letra)) >= letra.MinimoOrdenador
+			)
+		end)
+
+		Marco.prueba("los títulos escalan con la pantalla y su mínimo es el de la letra", function()
+			for nombre, ajustes in Config.Interfaz.Titulos do
+				Marco.verdadero(ajustes.AltoPantalla > 0 and ajustes.AltoPantalla < 0.2, `{nombre}: alto absurdo`)
+				Marco.verdadero(ajustes.Maximo >= letra.MinimoMovil * 2, `{nombre}: un título debe poder ser grande`)
+				-- En un móvil apaisado de 390 px de alto, la caja del título da para más que el mínimo.
+				Marco.verdadero(
+					390 * ajustes.AltoPantalla >= letra.MinimoMovil,
+					`{nombre}: en móvil no cabe ni el mínimo`
+				)
+			end
 		end)
 	end)
 
@@ -558,7 +693,11 @@ return function(Marco)
 					Marco.verdadero((rango or 0) <= 60, `{donde}: Roblox no deja luces de más de 60 studs`)
 				end
 			end)
-			Marco.verdadero(Config.Grieta.Motas.Tasa + Config.Grieta.Vacio.Tasa <= 120, "la grieta suelta demasiado")
+			local grieta = Config.Grieta
+			Marco.verdadero(
+				grieta.Motas.Tasa + grieta.Vacio.Tasa + grieta.Destellos.Tasa <= 120,
+				"la grieta suelta demasiado"
+			)
 		end)
 
 		Marco.prueba(
@@ -623,6 +762,192 @@ return function(Marco)
 					"la anticipación tiembla poco: el golpe fuerte es al confirmar"
 				)
 			end
+		end)
+	end)
+	Marco.grupo("Elección de bando: detalle de los planetas", function()
+		local function angulo(a, b)
+			local d = a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+			return math.deg(math.acos(math.clamp(d, -1, 1)))
+		end
+		local function largo(v)
+			return math.sqrt(v[1] * v[1] + v[2] * v[2] + v[3] * v[3])
+		end
+
+		Marco.prueba("el casquete visible mide lo que se pide (los continentes ya no salen diminutos)", function()
+			for _, caso in { { 8, 0.006 }, { 12, 0.02 }, { 15, 0.04 }, { 20, 0.03 }, { 4, 0.01 } } do
+				local tamano = Superficie.TamanoParaCasquete(caso[1], caso[2])
+				Marco.verdadero(tamano > 0 and tamano < 1.5, `tamaño absurdo {tamano}`)
+				local visible = Superficie.CasqueteVisible(tamano, caso[2])
+				Marco.verdadero(math.abs(visible - caso[1]) < 0.01, `pedía {caso[1]}°, se ve {visible}°`)
+			end
+		end)
+
+		Marco.prueba("misma semilla, mismo planeta; y todas las direcciones son unitarias", function()
+			for _, planeta in { Config.PlanetaHumanos, Config.PlanetaMonstruos } do
+				local a = Superficie.Continentes(planeta.Continentes)
+				local b = Superficie.Continentes(planeta.Continentes)
+				Marco.igualProfundo(a, b)
+				for _, mancha in a do
+					Marco.verdadero(math.abs(largo(mancha.Direccion) - 1) < 1e-6)
+				end
+			end
+		end)
+
+		Marco.prueba(
+			"los continentes tienen degradado: cada capa interior sobresale más y se ve más pequeña",
+			function()
+				for _, planeta in { Config.PlanetaHumanos, Config.PlanetaMonstruos } do
+					local capas = planeta.Continentes.Capas
+					Marco.verdadero(#capas >= 3, "un continente necesita al menos tres tonos")
+					for indice = 2, #capas do
+						Marco.verdadero(
+							capas[indice].Elevacion > capas[indice - 1].Elevacion,
+							"la capa interior debe asomar más"
+						)
+						Marco.verdadero(
+							capas[indice].Escala < capas[indice - 1].Escala,
+							"la capa interior debe ser menor"
+						)
+						Marco.distinto(capas[indice].Color, capas[indice - 1].Color, "cada capa, su color")
+					end
+					-- Las manchas salen ordenadas de fuera adentro (así las interiores quedan encima).
+					local manchas = Superficie.Continentes(planeta.Continentes)
+					local ultima = 0
+					for _, mancha in manchas do
+						Marco.verdadero(mancha.Elevacion >= ultima, "orden de capas")
+						ultima = mancha.Elevacion
+					end
+				end
+			end
+		)
+
+		Marco.prueba("los continentes se reparten por el planeta y se ven de un tamaño razonable", function()
+			local p = Config.PlanetaHumanos.Continentes
+			local manchas = Superficie.Continentes(p)
+			Marco.verdadero(#manchas >= p.Cantidad * p.Manchas[1], "pocas manchas")
+			for _, mancha in manchas do
+				local visible = Superficie.CasqueteVisible(mancha.Tamano, mancha.Elevacion)
+				Marco.verdadero(visible >= 2 and visible <= 30, `casquete de {visible}°`)
+			end
+		end)
+
+		Marco.prueba("calidad baja: menos detalle, y un móvil no mueve cientos de piezas", function()
+			for _, planeta in { Config.PlanetaHumanos, Config.PlanetaMonstruos } do
+				local alto = #Superficie.Continentes(planeta.Continentes)
+				local bajo = #Superficie.Continentes(planeta.Continentes, Config.Escena.DetalleBajo)
+				Marco.verdadero(bajo < alto, "en calidad baja debe haber menos manchas")
+				local total = alto + #planeta.Manchas
+				for _, capa in planeta.CapasNubes do
+					total += #Superficie.Nubes(capa)
+				end
+				if planeta.Grietas then
+					local tramos = 0
+					for _, linea in Superficie.Grietas(planeta.Grietas.Parametros) do
+						tramos += #linea - 1
+					end
+					total += tramos * 2 -- núcleo y resplandor
+				end
+				Marco.verdadero(total <= 160, `demasiadas piezas en un planeta: {total}`)
+			end
+		end)
+
+		Marco.prueba("el planeta humano tiene varias capas de nubes, a distintas alturas y ritmos", function()
+			local capas = Config.PlanetaHumanos.CapasNubes
+			Marco.verdadero(#capas >= 2)
+			local alturas, vueltas = {}, {}
+			for _, capa in capas do
+				Marco.verdadero(capa.Transparencia > 0 and capa.Transparencia < 1, "las nubes son semitransparentes")
+				alturas[capa.Elevacion] = true
+				vueltas[capa.Vuelta] = true
+				Marco.verdadero(#Superficie.Nubes(capa) >= 3)
+			end
+			local distintas = 0
+			for _ in alturas do
+				distintas += 1
+			end
+			Marco.igual(distintas, #capas, "cada capa a su altura")
+		end)
+
+		Marco.prueba("las grietas de lava son líneas continuas pegadas a la esfera", function()
+			local datos = Config.PlanetaMonstruos.Grietas
+			Marco.distinto(datos, nil, "el planeta de los monstruos debe tener grietas de lava")
+			local lineas = Superficie.Grietas(datos.Parametros)
+			Marco.igual(#lineas, datos.Parametros.Cantidad)
+			for _, linea in lineas do
+				Marco.igual(#linea, datos.Parametros.Segmentos + 1)
+				for indice = 2, #linea do
+					Marco.verdadero(math.abs(largo(linea[indice]) - 1) < 1e-6, "el punto se sale de la esfera")
+					local paso = angulo(linea[indice - 1], linea[indice])
+					Marco.verdadero(math.abs(paso - datos.Parametros.Paso) < 0.01, `tramo de {paso}°`)
+				end
+			end
+			-- Por encima de todas las capas de roca, para que no queden tapadas.
+			for _, capa in Config.PlanetaMonstruos.Continentes.Capas do
+				Marco.verdadero(datos.Elevacion > capa.Elevacion, "las grietas quedan tapadas por la roca")
+			end
+		end)
+
+		Marco.prueba(
+			"cada planeta tiene contorno de atmósfera, halo y luz de halo; el monstruo, ceniza en órbita",
+			function()
+				for nombre, planeta in { Humanos = Config.PlanetaHumanos, Monstruos = Config.PlanetaMonstruos } do
+					Marco.verdadero(planeta.Contorno.Transparencia < 1, `{nombre}: sin contorno`)
+					Marco.verdadero(planeta.Halo.Transparencia < 1, `{nombre}: sin halo`)
+					Marco.verdadero(planeta.LuzHalo.Brillo > 0 and planeta.LuzHalo.Rango <= 60, `{nombre}: luz de halo`)
+				end
+				local orbitas = Config.PlanetaMonstruos.Orbitas
+				Marco.distinto(orbitas, nil, "faltan la ceniza y la energía oscura en órbita")
+				Marco.verdadero(orbitas.Cantidad >= 3)
+				Marco.verdadero(orbitas.Radio[1] > 1, "las brasas deben girar por fuera del planeta")
+				Marco.verdadero(
+					orbitas.Estela.Tasa * orbitas.Cantidad + orbitas.Polvo.Tasa <= 100,
+					"demasiadas partículas"
+				)
+			end
+		)
+	end)
+
+	Marco.grupo("Elección de bando: la grieta, lo más llamativo", function()
+		Marco.prueba("es cian #3DF2FF con destellos blancos", function()
+			local g = Config.Grieta
+			Marco.igual(g.Capas[1].Color, "#3DF2FF", "el halo es cian")
+			local blancos = 0
+			for _, capa in g.Capas do
+				if capa.Color == "#FFFFFF" then
+					blancos += 1
+				end
+			end
+			Marco.verdadero(blancos >= 2, "los bordes son blancos")
+			Marco.igual(g.Luz.Color, "#3DF2FF")
+			Marco.igual(g.Destellos.Color, "#FFFFFF")
+			Marco.igual(Paleta.EleccionGrieta.Principal, "#3DF2FF")
+			Marco.igual(Paleta.EleccionGrieta.Nucleo, "#FFFFFF")
+		end)
+
+		Marco.prueba("brilla más que nada en la escena y late de forma visible", function()
+			local g = Config.Grieta
+			local brilloMax = 0
+			for _, capa in g.Capas do
+				brilloMax = math.max(brilloMax, capa.Brillo or 0)
+			end
+			Marco.verdadero(brilloMax >= 5, "los bordes deben resplandecer con fuerza")
+			Marco.verdadero(g.BrilloLatido >= 1, "el brillo debe al menos duplicarse en cada latido")
+			Marco.verdadero(g.Capas[1].Pulso >= 0.5, "el halo debe latir de forma visible")
+			Marco.verdadero(g.PeriodoLatido <= 1.5, "late a menudo")
+			Marco.verdadero(g.Motas.Tasa >= 60, "partículas densas")
+			local latido = Recetas.Eleccion_Grieta_Latido
+			Marco.distinto(latido, nil, "falta el destello de cada latido")
+			Marco.igual(latido.Paleta, "EleccionGrieta")
+		end)
+	end)
+
+	Marco.grupo("Elección de bando: reaparición sobre el terreno", function()
+		Marco.prueba("se coloca 5 studs por encima del suelo y espera un fotograma antes de soltarlo", function()
+			local r = Config.Reaparicion
+			Marco.igual(r.AlturaSobreSuelo, 5)
+			Marco.verdadero(r.FotogramasEspera >= 1)
+			Marco.verdadero(r.AlturaRayo > r.AlturaSobreSuelo, "el rayo debe salir por encima de la cabeza")
+			Marco.verdadero(r.LargoRayo > r.AlturaRayo * 2, "el rayo debe llegar bastante por debajo del personaje")
 		end)
 	end)
 end

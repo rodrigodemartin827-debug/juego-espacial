@@ -25,6 +25,7 @@ export type Accion = "Mostrar" | "Omitir" | "Confirmar" | "Nada"
 export type Flujo = {
 	Estado: Estado,
 	Resaltado: string?, -- bando bajo el ratón o el dedo (nil = ninguno)
+	Pulsado: string?, -- bando sobre el que se ha pulsado (botón del ratón o dedo abajo) y aún no se ha soltado
 	Pedido: string?, -- bando que se pidió al servidor
 	PedidoEn: number, -- instante de la petición
 	Confirmado: string?, -- bando que confirmó el servidor
@@ -44,6 +45,7 @@ function Modulo.nuevo(esperaConfirmacion: number): Flujo
 	return {
 		Estado = "Esperando",
 		Resaltado = nil,
+		Pulsado = nil,
 		Pedido = nil,
 		PedidoEn = 0,
 		Confirmado = nil,
@@ -81,6 +83,7 @@ function Modulo.AlRecibirDatos(flujo: Flujo, datos: any): (Accion, string?)
 	if flujo.Estado == "Terminado" and bando == Bandos.Ninguno then
 		flujo.Estado = "Eligiendo"
 		flujo.Resaltado = nil
+		flujo.Pulsado = nil
 		flujo.Pedido = nil
 		flujo.PedidoEn = 0
 		flujo.Confirmado = nil
@@ -132,6 +135,7 @@ function Modulo.Elegir(flujo: Flujo, bando: any, ahora: number): boolean
 		return false
 	end
 	flujo.Estado = "Enviado"
+	flujo.Pulsado = nil
 	flujo.Pedido = bando
 	flujo.PedidoEn = ahora
 	flujo.Resaltado = bando
@@ -151,10 +155,41 @@ function Modulo.RevisarEspera(flujo: Flujo, ahora: number): boolean
 	return true
 end
 
+--[[
+	PULSAR Y SOLTAR: un clic (o un toque) es pulsar y soltar sobre el MISMO lado. La pantalla lo sigue ella misma con
+	estas dos funciones, sin depender del evento Activated de los botones de Roblox (PROBADO EN STUDIO: a veces el
+	primer clic no lo disparaba y había que hacer doble clic). Elegir sigue siendo una sola vez: si además llega el
+	Activated del botón, Elegir ya no hace nada.
+
+	Pulsar: el botón del ratón o el dedo bajan sobre un lado. Devuelve true si se anota. (El resaltado va aparte, con Resaltar.)
+]]
+function Modulo.Pulsar(flujo: Flujo, bando: any): boolean
+	if flujo.Estado ~= "Eligiendo" or not Bandos.EsElegible(bando) then
+		flujo.Pulsado = nil
+		return false
+	end
+	flujo.Pulsado = bando
+	return true
+end
+
+--[[
+	Soltar: el botón o el dedo suben sobre `bando` (o fuera de los dos lados: nil). Devuelve el bando que hay que
+	elegir si se soltó sobre el mismo lado que se pulsó; si no, nil (arrastrar al otro lado y soltar no elige nada).
+]]
+function Modulo.Soltar(flujo: Flujo, bando: any): string?
+	local pulsado = flujo.Pulsado
+	flujo.Pulsado = nil
+	if pulsado == nil or pulsado ~= bando or flujo.Estado ~= "Eligiendo" then
+		return nil
+	end
+	return pulsado
+end
+
 -- La pantalla se ha cerrado (tras la transición, o por un error): ya no se hace nada más.
 function Modulo.Terminar(flujo: Flujo)
 	flujo.Estado = "Terminado"
 	flujo.Resaltado = nil
+	flujo.Pulsado = nil
 end
 
 -- Bando del lado indicado (1 = izquierda, 2 = derecha) según el orden de la pantalla.

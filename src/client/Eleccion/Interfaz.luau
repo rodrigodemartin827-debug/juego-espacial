@@ -8,14 +8,20 @@
 	  abajo        cómo se elige (ratón, táctil o mando), el aviso del cambio de pago y los mensajes de estado
 	  al elegir    el nombre del bando estalla en el centro con su mensaje de bienvenida
 
+	ENTRADA. Elegir es pulsar y soltar sobre el mismo lado (Eleccion/Flujo: Pulsar y Soltar). La pulsación la recoge la
+	zona de su mitad (así un clic en el chat o en el menú de Roblox no cuenta) y el soltar se mira en UserInputService,
+	por la posición: no depende de que Roblox dispare el Activated del botón. PROBADO EN STUDIO: el primer clic a veces
+	no lo disparaba y había que hacer doble clic. El Activated sigue conectado por si acaso; elegir es una sola vez.
+	Ninguna capa transparente queda por encima de las zonas: la cortina se apaga en cuanto es transparente.
+
 	Con ratón, el panel de un bando se despliega al pasar por su mitad. En pantallas táctiles no hay "pasar por
-	encima": los dos paneles se ven siempre (Config.Interfaz.InfoSiempreEnTactil), tocar una mitad la resalta y soltar
-	el dedo sobre ella la elige.
+	encima": los dos paneles se ven siempre (Config.Interfaz.InfoSiempreEnTactil).
+
+	LETRA. Cada texto tiene un tamaño de diseño (a 1280 x 720) que sigue la escala de la pantalla y nunca baja del
+	mínimo (Config.Interfaz.Letra: 14 px en móvil). Los títulos de una línea usan TextScaled en una caja de alto
+	proporcional a la pantalla, con un UITextSizeConstraint: escalan con la pantalla y nunca se salen del panel.
 
 	La CORTINA es una ScreenGui aparte, negra y por encima de todo, para los fundidos de entrada y salida.
-
-	Todo escala con la pantalla (Eleccion/Encuadre): cada bloque lleva su UIScale (escala alrededor de su propio punto
-	de anclaje, así nada se descoloca) y en móvil los paneles son más anchos.
 ]]
 
 local Players = game:GetService("Players")
@@ -32,6 +38,8 @@ local Interfaz = {}
 
 export type Callbacks = {
 	AlResaltar: (bando: string?) -> (),
+	AlPulsar: (bando: string) -> (),
+	AlSoltar: (bando: string?) -> (),
 	AlElegir: (bando: string) -> (),
 }
 
@@ -39,25 +47,30 @@ type Panel = {
 	Bando: string,
 	Grupo: CanvasGroup,
 	Detalle: Frame,
-	Nombre: TextLabel,
+	Lema: TextLabel,
+	Elegir: TextLabel,
 	Trazo: UIStroke,
 	Escala: UIScale,
 }
+
+-- Un texto con su tamaño de diseño. `Titulo` = ajustes de título de una línea (Config.Interfaz.Titulos).
+type Texto = { Label: TextLabel, Base: number, Titulo: { AltoPantalla: number, Maximo: number }? }
 
 local FUENTE_TITULO = Enum.Font.GothamBlack
 local FUENTE_TEXTO = Enum.Font.GothamMedium
 local FUENTE_FUERTE = Enum.Font.GothamBold
 
 local pantalla: ScreenGui? = nil
-local escalas: { UIScale } = {} -- las de los bloques fijos (cabecera, pie, estado, confirmación)
-local escalaActual = 1
+local pie: Frame? = nil
 local paneles: { [string]: Panel } = {}
+local textos: { Texto } = {}
 local estado: TextLabel? = nil
 local ayuda: TextLabel? = nil
 local conexiones: { RBXScriptConnection } = {}
 local resaltado: string? = nil
 local bloqueada = false
 local tactil = false
+local disposicion: Encuadre.Disposicion = Encuadre.Disposicion(1280, 720)
 
 local cortina: ScreenGui? = nil
 local fondoCortina: Frame? = nil
@@ -68,24 +81,69 @@ local function color(hex: string): Color3
 	return Utiles.Hex(hex)
 end
 
-local function etiqueta(
-	padre: Instance,
-	texto: string,
-	tamano: number,
-	fuente: Enum.Font,
-	colorTexto: Color3
-): TextLabel
+local function tamanoPantalla(): Vector2
+	local camara = workspace.CurrentCamera
+	return if camara then camara.ViewportSize else Vector2.new(1280, 720)
+end
+
+-- Un texto de varias líneas que crece hacia abajo. `base` = su tamaño de diseño en píxeles (a 1280 x 720).
+local function etiqueta(padre: Instance, texto: string, base: number, fuente: Enum.Font, colorTexto: Color3): TextLabel
 	local label = Instance.new("TextLabel")
 	label.BackgroundTransparency = 1
 	label.Text = texto
-	label.TextSize = tamano
+	label.TextSize = Encuadre.TamanoLetra(base, disposicion)
 	label.Font = fuente
 	label.TextColor3 = colorTexto
 	label.TextWrapped = true
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.Size = UDim2.fromScale(1, 0)
 	label.Parent = padre
+	table.insert(textos, { Label = label, Base = base, Titulo = nil })
 	return label
+end
+
+-- Un título de una línea: TextScaled en una caja de alto proporcional a la pantalla, con su UITextSizeConstraint.
+local function titulo(
+	padre: Instance,
+	texto: string,
+	ajustes: { AltoPantalla: number, Maximo: number },
+	fuente: Enum.Font,
+	colorTexto: Color3
+): TextLabel
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Text = texto
+	label.Font = fuente
+	label.TextColor3 = colorTexto
+	label.TextScaled = true
+	label.TextWrapped = false
+	label.Size = UDim2.fromScale(1, 0)
+	local limite = Instance.new("UITextSizeConstraint")
+	limite.Parent = label
+	label.Parent = padre
+	table.insert(textos, { Label = label, Base = ajustes.Maximo, Titulo = ajustes })
+	return label
+end
+
+-- Pone a cada texto su tamaño para la pantalla actual.
+local function aplicarLetra()
+	local alto = tamanoPantalla().Y
+	for _, texto in textos do
+		local label = texto.Label
+		local ajustes = texto.Titulo
+		if ajustes then
+			local minimo = disposicion.LetraMinima
+			local caja = math.max(math.floor(alto * ajustes.AltoPantalla + 0.5), minimo + 4)
+			label.Size = UDim2.new(1, 0, 0, caja)
+			local limite = label:FindFirstChildOfClass("UITextSizeConstraint")
+			if limite then
+				limite.MinTextSize = minimo
+				limite.MaxTextSize = math.max(ajustes.Maximo, minimo)
+			end
+		else
+			label.TextSize = Encuadre.TamanoLetra(texto.Base, disposicion)
+		end
+	end
 end
 
 local function sombra(objeto: TextLabel, grosor: number?)
@@ -98,24 +156,25 @@ local function sombra(objeto: TextLabel, grosor: number?)
 end
 
 local function lista(padre: Instance, separacion: number, alineacion: Enum.HorizontalAlignment?)
-	local disposicion = Instance.new("UIListLayout")
-	disposicion.SortOrder = Enum.SortOrder.LayoutOrder
-	disposicion.Padding = UDim.new(0, separacion)
-	disposicion.HorizontalAlignment = alineacion or Enum.HorizontalAlignment.Center
-	disposicion.Parent = padre
-end
-
--- Da a un bloque su UIScale, que sigue el tamaño de la pantalla.
-local function escalable(objeto: GuiObject): UIScale
-	local escala = Instance.new("UIScale")
-	escala.Scale = escalaActual
-	escala.Parent = objeto
-	table.insert(escalas, escala)
-	return escala
+	local disposicionLista = Instance.new("UIListLayout")
+	disposicionLista.SortOrder = Enum.SortOrder.LayoutOrder
+	disposicionLista.Padding = UDim.new(0, separacion)
+	disposicionLista.HorizontalAlignment = alineacion or Enum.HorizontalAlignment.Center
+	disposicionLista.Parent = padre
 end
 
 local function esTactil(): boolean
 	return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+end
+
+-- ¿Es esta entrada un clic principal o un toque?
+local function esPulsacion(entrada: InputObject): boolean
+	return entrada.UserInputType == Enum.UserInputType.MouseButton1 or entrada.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Bando de la mitad de la pantalla en la que está `x` (las zonas parten la pantalla en dos).
+local function bandoEnX(x: number): string
+	return if x < tamanoPantalla().X / 2 then Config.Orden[1] else Config.Orden[2]
 end
 
 -- ===== Paneles de cada bando =====
@@ -143,6 +202,7 @@ local function crearPanel(padre: Instance, bando: string, lado: number): Panel
 	trazo.Transparency = 0.5
 	trazo.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	trazo.Parent = grupo
+	-- Solo para el "salto" al resaltarlo (1,06): el tamaño de la letra no depende de esta escala.
 	local escala = Instance.new("UIScale")
 	escala.Parent = grupo
 
@@ -173,14 +233,14 @@ local function crearPanel(padre: Instance, bando: string, lado: number): Panel
 	cuerpo.ZIndex = 1
 	cuerpo.Parent = grupo
 	local relleno = Instance.new("UIPadding")
-	relleno.PaddingTop = UDim.new(0, 14)
-	relleno.PaddingBottom = UDim.new(0, 16)
-	relleno.PaddingLeft = UDim.new(0, 18)
-	relleno.PaddingRight = UDim.new(0, 18)
+	relleno.PaddingTop = UDim.new(0, 12)
+	relleno.PaddingBottom = UDim.new(0, 14)
+	relleno.PaddingLeft = UDim.new(0, 16)
+	relleno.PaddingRight = UDim.new(0, 16)
 	relleno.Parent = cuerpo
-	lista(cuerpo, 6)
+	lista(cuerpo, 5)
 
-	local nombre = etiqueta(cuerpo, t.Nombre, 40, FUENTE_TITULO, principal)
+	local nombre = titulo(cuerpo, t.Nombre, Config.Interfaz.Titulos.NombreBando, FUENTE_TITULO, principal)
 	nombre.LayoutOrder = 1
 	sombra(nombre, 3)
 
@@ -196,9 +256,9 @@ local function crearPanel(padre: Instance, bando: string, lado: number): Panel
 	detalle.AutomaticSize = Enum.AutomaticSize.Y
 	detalle.LayoutOrder = 3
 	detalle.Parent = cuerpo
-	lista(detalle, 5, Enum.HorizontalAlignment.Left)
+	lista(detalle, 4, Enum.HorizontalAlignment.Left)
 
-	local lema = etiqueta(detalle, t.Lema, 15, Enum.Font.GothamMedium, color(Config.Interfaz.TextoSuave))
+	local lema = etiqueta(detalle, t.Lema, 15, FUENTE_TEXTO, color(Config.Interfaz.TextoSuave))
 	lema.TextXAlignment = Enum.TextXAlignment.Center
 	lema.LayoutOrder = 1
 	local separador = Instance.new("Frame")
@@ -225,31 +285,44 @@ local function crearPanel(padre: Instance, bando: string, lado: number): Panel
 		Bando = bando,
 		Grupo = grupo,
 		Detalle = detalle,
-		Nombre = nombre,
+		Lema = lema,
+		Elegir = elegir,
 		Trazo = trazo,
 		Escala = escala,
 	}
 end
 
--- Coloca y despliega cada panel según quién está resaltado y el tamaño de la pantalla.
+-- Coloca los paneles justo encima del pie (el alto del pie cambia con la letra y con la pantalla).
+local function colocarPaneles()
+	local altoPie = if pie then pie.AbsoluteSize.Y else 0
+	local margenAbajo = math.floor(tamanoPantalla().Y * 0.015 + 0.5)
+	for lado, bando in Config.Orden do
+		local panel = paneles[bando]
+		if panel then
+			panel.Grupo.Position =
+				UDim2.new(if lado == 1 then 0.25 else 0.75, 0, 1, -(altoPie + margenAbajo + Config.Interfaz.HuecoPie))
+		end
+	end
+end
+
+-- Despliega cada panel según quién está resaltado, y adapta letra y anchos a la pantalla.
 local function actualizarPaneles(animar: boolean)
 	local duracion = if animar then Config.Tiempos.Resaltado else 0
-	local camara = workspace.CurrentCamera
-	local tamano = if camara then camara.ViewportSize else Vector2.new(1280, 720)
-	local disposicion = Encuadre.Disposicion(tamano.X, tamano.Y)
-	escalaActual = disposicion.Escala
-	for _, escala in escalas do
-		escala.Scale = escalaActual
-	end
+	local tamano = tamanoPantalla()
+	disposicion = Encuadre.Disposicion(tamano.X, tamano.Y, tactil, Config.Interfaz.Letra)
+	aplicarLetra()
 	for _, panel in paneles do
 		local activo = panel.Bando == resaltado
 		local otroActivo = resaltado ~= nil and not activo
 		-- En táctil la información se ve siempre; con ratón, solo la del lado resaltado.
-		local verDetalle = activo or (tactil and Config.Interfaz.InfoSiempreEnTactil)
-		panel.Detalle.Visible = verDetalle
-		panel.Grupo.Size = UDim2.fromScale(disposicion.AnchoPanel / disposicion.Escala, 0)
-		local factor = if activo then 1.06 else (if otroActivo then 0.94 else 1)
-		Utiles.Tween(panel.Escala, duracion, { Scale = escalaActual * factor }, "Back")
+		panel.Detalle.Visible = activo or (tactil and Config.Interfaz.InfoSiempreEnTactil)
+		-- En pantallas pequeñas se quitan el lema y la línea de "elegir": la letra no puede bajar del mínimo, así
+		-- que se ahorra sitio quitando lo que no es imprescindible.
+		panel.Lema.Visible = not disposicion.Compacta
+		panel.Elegir.Visible = not disposicion.Compacta
+		panel.Grupo.Size = UDim2.fromScale(disposicion.AnchoPanel, 0)
+		-- El lado resaltado da un pequeño salto; el otro no se encoge (su letra no debe bajar del mínimo): se atenúa.
+		Utiles.Tween(panel.Escala, duracion, { Scale = if activo then 1.06 else 1 }, "Back")
 		Utiles.Tween(panel.Grupo, duracion, { GroupTransparency = if otroActivo then 0.45 else 0 }, "Quad")
 		Utiles.Tween(
 			panel.Trazo,
@@ -258,6 +331,7 @@ local function actualizarPaneles(animar: boolean)
 			"Quad"
 		)
 	end
+	colocarPaneles()
 end
 
 -- ===== Zonas de entrada =====
@@ -290,16 +364,19 @@ local function crearZona(padre: Instance, bando: string, lado: number, callbacks
 			end
 		end)
 	)
-	-- En táctil, poner el dedo resalta (por si el dispositivo no emite MouseEnter).
+	-- El botón o el dedo bajan sobre esta mitad: se resalta y se anota la pulsación (el soltar lo recoge
+	-- UserInputService, más abajo).
 	table.insert(
 		conexiones,
 		zona.InputBegan:Connect(function(entrada: InputObject)
-			if not bloqueada and entrada.UserInputType == Enum.UserInputType.Touch then
-				callbacks.AlResaltar(bando)
+			if bloqueada or not esPulsacion(entrada) or entrada.UserInputState ~= Enum.UserInputState.Begin then
+				return
 			end
+			callbacks.AlResaltar(bando)
+			callbacks.AlPulsar(bando)
 		end)
 	)
-	-- Un clic, o soltar el dedo sobre la misma mitad: se elige.
+	-- Por si acaso: si Roblox sí dispara el Activated, también elige (elegir es una sola vez, ver Flujo).
 	table.insert(
 		conexiones,
 		zona.Activated:Connect(function()
@@ -312,7 +389,7 @@ end
 
 -- ===== API: pantalla de elección =====
 
--- Monta la interfaz. `callbacks` recibe el resaltado (bando o nil) y la elección.
+-- Monta la interfaz. `callbacks` recibe el resaltado (bando o nil), la pulsación, el soltar y la elección.
 function Interfaz.Crear(callbacks: Callbacks)
 	if pantalla ~= nil then
 		return
@@ -320,6 +397,8 @@ function Interfaz.Crear(callbacks: Callbacks)
 	tactil = esTactil()
 	resaltado = nil
 	bloqueada = false
+	local tamano = tamanoPantalla()
+	disposicion = Encuadre.Disposicion(tamano.X, tamano.Y, tactil, Config.Interfaz.Letra)
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "EleccionBando"
@@ -344,24 +423,25 @@ function Interfaz.Crear(callbacks: Callbacks)
 
 	-- Título y subtítulo.
 	local cabecera = Instance.new("Frame")
+	cabecera.Name = "Cabecera"
 	cabecera.BackgroundTransparency = 1
 	cabecera.AnchorPoint = Vector2.new(0.5, 0)
-	cabecera.Position = UDim2.fromScale(0.5, 0.045)
+	cabecera.Position = UDim2.fromScale(0.5, 0.03)
 	cabecera.Size = UDim2.fromScale(0.9, 0)
 	cabecera.AutomaticSize = Enum.AutomaticSize.Y
 	cabecera.Parent = contenido
-	escalable(cabecera)
 	lista(cabecera, 2)
-	local titulo = etiqueta(cabecera, Textos.Titulo, 52, FUENTE_TITULO, color(Config.Interfaz.Texto))
-	titulo.LayoutOrder = 1
-	sombra(titulo, 3)
+	local textoTitulo =
+		titulo(cabecera, Textos.Titulo, Config.Interfaz.Titulos.Titulo, FUENTE_TITULO, color(Config.Interfaz.Texto))
+	textoTitulo.LayoutOrder = 1
+	sombra(textoTitulo, 3)
 	local brillo = Instance.new("UIGradient")
 	brillo.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, color(Textos.Bandos[Config.Orden[1]].Color)),
 		ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
 		ColorSequenceKeypoint.new(1, color(Textos.Bandos[Config.Orden[2]].Color)),
 	})
-	brillo.Parent = titulo
+	brillo.Parent = textoTitulo
 	local subtitulo = etiqueta(cabecera, Textos.Subtitulo, 18, FUENTE_TEXTO, color(Config.Interfaz.TextoSuave))
 	subtitulo.LayoutOrder = 2
 	sombra(subtitulo, 1.5)
@@ -371,34 +451,34 @@ function Interfaz.Crear(callbacks: Callbacks)
 	end
 
 	-- Ayuda y aviso abajo.
-	local pie = Instance.new("Frame")
-	pie.BackgroundTransparency = 1
-	pie.AnchorPoint = Vector2.new(0.5, 1)
-	pie.Position = UDim2.fromScale(0.5, 0.985)
-	pie.Size = UDim2.fromScale(0.9, 0)
-	pie.AutomaticSize = Enum.AutomaticSize.Y
-	pie.Parent = contenido
-	escalable(pie)
-	lista(pie, 2)
+	local marcoPie = Instance.new("Frame")
+	marcoPie.Name = "Pie"
+	marcoPie.BackgroundTransparency = 1
+	marcoPie.AnchorPoint = Vector2.new(0.5, 1)
+	marcoPie.Position = UDim2.fromScale(0.5, 0.985)
+	marcoPie.Size = UDim2.fromScale(0.94, 0)
+	marcoPie.AutomaticSize = Enum.AutomaticSize.Y
+	marcoPie.Parent = contenido
+	lista(marcoPie, 2)
+	pie = marcoPie
 	local textoAyuda = if tactil then Textos.AyudaTactil else Textos.AyudaRaton
 	if UserInputService.GamepadEnabled then
 		textoAyuda ..= `   ·   {Textos.AyudaMando}`
 	end
-	local ayudaLabel = etiqueta(pie, textoAyuda, 16, FUENTE_FUERTE, color(Config.Interfaz.Texto))
+	local ayudaLabel = etiqueta(marcoPie, textoAyuda, 16, FUENTE_FUERTE, color(Config.Interfaz.Texto))
 	ayudaLabel.LayoutOrder = 1
 	sombra(ayudaLabel, 1.5)
 	ayuda = ayudaLabel
-	local aviso = etiqueta(pie, Textos.Aviso, 13, FUENTE_TEXTO, color(Config.Interfaz.TextoSuave))
+	local aviso = etiqueta(marcoPie, Textos.Aviso, 13, FUENTE_TEXTO, color(Config.Interfaz.TextoSuave))
 	aviso.LayoutOrder = 2
 	sombra(aviso, 1)
 
 	-- Mensajes de estado (esperando al servidor, error) en el centro.
 	local estadoLabel = etiqueta(contenido, "", 20, FUENTE_FUERTE, color(Config.Interfaz.Texto))
 	estadoLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-	estadoLabel.Position = UDim2.fromScale(0.5, 0.2)
+	estadoLabel.Position = UDim2.fromScale(0.5, 0.24)
 	estadoLabel.Size = UDim2.fromScale(0.6, 0)
 	estadoLabel.TextTransparency = 1
-	escalable(estadoLabel)
 	sombra(estadoLabel, 2)
 	estado = estadoLabel
 
@@ -412,6 +492,7 @@ function Interfaz.Crear(callbacks: Callbacks)
 			end)
 		)
 	end
+	table.insert(conexiones, marcoPie:GetPropertyChangedSignal("AbsoluteSize"):Connect(colocarPaneles))
 	table.insert(
 		conexiones,
 		UserInputService.LastInputTypeChanged:Connect(function()
@@ -423,6 +504,16 @@ function Interfaz.Crear(callbacks: Callbacks)
 				end
 				actualizarPaneles(true)
 			end
+		end)
+	)
+	-- El soltar se mira aquí, por la posición: elige si se suelta sobre la misma mitad en la que se pulsó.
+	table.insert(
+		conexiones,
+		UserInputService.InputEnded:Connect(function(entrada: InputObject)
+			if bloqueada or not esPulsacion(entrada) then
+				return
+			end
+			callbacks.AlSoltar(bandoEnX(entrada.Position.X))
 		end)
 	)
 
@@ -507,19 +598,22 @@ function Interfaz.Confirmar(bando: string)
 	bloque.AutomaticSize = Enum.AutomaticSize.Y
 	bloque.Parent = contenido
 	lista(bloque, 4)
-	local escala = escalable(bloque)
-	escala.Scale = escalaActual * 2.4
+	-- Solo para el golpe de entrada (grande -> 1): la letra ya tiene su tamaño para la pantalla.
+	local escala = Instance.new("UIScale")
+	escala.Scale = 2.4
+	escala.Parent = bloque
 
-	local nombre = etiqueta(bloque, t.Nombre, 72, FUENTE_TITULO, color(t.Color))
+	local nombre = titulo(bloque, t.Nombre, Config.Interfaz.Titulos.NombreConfirmado, FUENTE_TITULO, color(t.Color))
 	nombre.TextTransparency = 1
 	sombra(nombre, 4)
 	local mensaje = etiqueta(bloque, t.Confirmacion, 22, FUENTE_FUERTE, color(Config.Interfaz.Texto))
 	mensaje.TextTransparency = 1
 	mensaje.LayoutOrder = 2
 	sombra(mensaje, 2)
+	aplicarLetra()
 
 	-- Impacto: el nombre entra de golpe (grande -> su tamaño, con rebote) y el mensaje aparece después.
-	Utiles.Tween(escala, 0.45, { Scale = escalaActual }, "Back")
+	Utiles.Tween(escala, 0.45, { Scale = 1 }, "Back")
 	Utiles.Tween(nombre, 0.12, { TextTransparency = 0 }, "Quad")
 	task.delay(0.35, function()
 		if mensaje.Parent ~= nil then
@@ -535,11 +629,12 @@ function Interfaz.Destruir()
 	end
 	table.clear(conexiones)
 	table.clear(paneles)
-	table.clear(escalas)
+	table.clear(textos)
 	if pantalla then
 		pantalla:Destroy()
 		pantalla = nil
 	end
+	pie = nil
 	estado = nil
 	ayuda = nil
 	resaltado = nil
@@ -569,16 +664,25 @@ function Interfaz.CrearCortina()
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Funde la cortina hasta `opacidad` (1 = negro, 0 = transparente) en `segundos`. Espera a que termine.
+--[[
+	Funde la cortina hasta `opacidad` (1 = negro, 0 = transparente) en `segundos`. Espera a que termine. Cuando queda
+	transparente se APAGA (Enabled = false): una capa a pantalla completa por encima de las zonas no debe estar ahí
+	mientras se elige, aunque no se vea.
+]]
 function Interfaz.Fundir(opacidad: number, segundos: number)
 	Interfaz.CrearCortina()
+	local gui = cortina
 	local fondo = fondoCortina
-	if fondo == nil then
+	if gui == nil or fondo == nil then
 		return
 	end
+	gui.Enabled = true
 	local tween = Utiles.Tween(fondo, segundos, { BackgroundTransparency = 1 - opacidad }, "Sine")
 	if segundos > 0 then
 		tween.Completed:Wait()
+	end
+	if opacidad <= 0 and cortina == gui then
+		gui.Enabled = false
 	end
 end
 

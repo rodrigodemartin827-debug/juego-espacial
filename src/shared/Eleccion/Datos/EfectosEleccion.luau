@@ -16,6 +16,7 @@
 	  Eleccion_Confirmar_<Bando>   el servidor confirma: estallido de luz (o de oscuridad), ondas, rayos desde la
 	                               grieta, destello de pantalla, temblor y zoom. Fases Impacto y Residuo.
 	  Eleccion_Grieta_Chispazo     un rayo de energía que salta de la grieta de vez en cuando
+	  Eleccion_Grieta_Latido       el destello blanco de cada latido de la grieta
 	  Eleccion_Grieta_Resaltar_<Bando>  al resaltar un lado, la grieta escupe energía hacia él
 ]]
 
@@ -281,6 +282,29 @@ Recetas.Eleccion_Grieta_Chispazo = {
 				Minimo = "Medio",
 			}),
 			luz("Objetivo", { 3, 0 }, { 12, 22 }, 0.25, "Principal"),
+		},
+	},
+}
+
+-- El latido de la grieta: un destello blanco en el centro, un anillo cian que se abre de cara a la cámara y luz.
+Recetas.Eleccion_Grieta_Latido = {
+	Paleta = "EleccionGrieta",
+	Fases = {
+		Impacto = {
+			esfera("Objetivo", 3, 16, 0.28, "Nucleo", { Transparencia = { 0.25, 1 }, Easing = "Cubic" }),
+			onda("Objetivo", 6, 34, 0.5, "Principal", {
+				Orientacion = "Frente",
+				Grosor = 0.25,
+				Transparencia = { 0.35, 1 },
+				Easing = "Quart",
+			}),
+			luz("Objetivo", { 7, 0 }, { 30, 55 }, 0.4, "Principal"),
+			chispas("Objetivo", 18, { 10, 30 }, { 0.2, 0.45 }, { "Nucleo", "Principal" }, {
+				Aceleracion = SIN_GRAVEDAD,
+				Area = { 3, 40, 3 },
+				Tamano = { 1.2, 0 },
+				Minimo = "Medio",
+			}),
 		},
 	},
 }

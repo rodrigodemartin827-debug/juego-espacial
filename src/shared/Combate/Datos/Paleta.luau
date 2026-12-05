@@ -143,12 +143,12 @@ local Paleta = {
 		Secundario = "#9B2BFF",
 		Oscuro = "#07020A",
 	},
-	-- La grieta: energía violeta con núcleo blanco.
+	-- La grieta: energía cian (#3DF2FF) con destellos blancos.
 	EleccionGrieta = {
 		Nucleo = "#FFFFFF",
-		Principal = "#C04BFF",
-		Secundario = "#6A2BFF",
-		Oscuro = "#0A0214",
+		Principal = "#3DF2FF",
+		Secundario = "#1AA8C8",
+		Oscuro = "#01141A",
 	},
 
 	-- ===== Planetas y espacio (Planetas/Datos/Efectos) =====

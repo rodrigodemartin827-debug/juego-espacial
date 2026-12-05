@@ -8,7 +8,8 @@
 	  - si su bando es "Ninguno", se monta la pantalla: el jugador queda quieto y sin interfaz (Bloqueo), la cámara
 	    fija mira la escena (Escena) con los dos planetas y la grieta, y la interfaz (Interfaz) le enseña cada bando.
 
-	Elegir es UN clic (o soltar el dedo) sobre un lado: se pide al servidor con el remoto ElegirBando. Mientras
+	Elegir es UN clic (pulsar y soltar sobre el mismo lado, o un toque): se pide al servidor con el remoto
+	ElegirBando. Mientras
 	responde, el planeta "toma aire" (anticipación). Cuando llegan los datos con el bando ya puesto (DatosJugador),
 	estalla la confirmación, la pantalla se funde a negro, se desmonta todo y se vuelve al juego con otro fundido.
 	Las reglas (cuándo se muestra, que solo se pida una vez, reintentar si el servidor no responde) están en
@@ -33,6 +34,7 @@ local ServicioRed = require(script.Parent.Parent.Servicios.ServicioRed)
 local Bloqueo = require(script.Parent.Bloqueo)
 local Escena = require(script.Parent.Escena)
 local Interfaz = require(script.Parent.Interfaz)
+local Reaparicion = require(script.Parent.Reaparicion)
 
 local ServicioEleccion = {}
 
@@ -102,6 +104,19 @@ local function elegir(bando: string)
 	vigilarEspera()
 end
 
+-- El botón del ratón o el dedo bajan sobre un lado (lo anota el flujo).
+local function pulsar(bando: string)
+	Flujo.Pulsar(flujo, bando)
+end
+
+-- Se suelta sobre un lado (o fuera de los dos): si es el mismo lado que se pulsó, se elige. Un solo clic basta.
+local function soltar(bando: string?)
+	local elegido = Flujo.Soltar(flujo, bando)
+	if elegido ~= nil then
+		elegir(elegido)
+	end
+end
+
 -- Teclado y mando: izquierda / derecha mueven el resaltado e Intro / Ⓐ eligen el resaltado.
 local function alPulsar(tecla: Bloqueo.Tecla)
 	if not Flujo.PuedeElegir(flujo) then
@@ -118,10 +133,18 @@ end
 
 -- ===== Mostrar, confirmar y cerrar =====
 
--- Desmonta la pantalla y devuelve el juego al jugador (sin fundidos). Siempre deja al jugador libre.
+--[[
+	Desmonta la pantalla y devuelve el juego al jugador (sin fundidos). Siempre deja al jugador libre. Antes de
+	devolverle los controles lo pone sobre el terreno (Reaparicion) y espera un fotograma, para que la gravedad del
+	planeta lo enganche ya de pie sobre el suelo.
+]]
 local function desmontar()
 	protegido("desmontar la escena", Escena.Destruir)
 	protegido("desmontar la interfaz", Interfaz.Destruir)
+	protegido("poner al personaje sobre el terreno", function()
+		Reaparicion.Colocar()
+	end)
+	Reaparicion.EsperarFotogramas()
 	protegido("devolver los controles", Bloqueo.Desactivar)
 	if Config.Interfaz.BarrasCine then
 		protegido("quitar las barras de cine", function()
@@ -138,7 +161,7 @@ local function mostrar()
 		protegido("desmontar la escena a medias", Escena.Destruir)
 	end
 	local conInterfaz = protegido("montar la interfaz", function()
-		Interfaz.Crear({ AlResaltar = resaltar, AlElegir = elegir })
+		Interfaz.Crear({ AlResaltar = resaltar, AlPulsar = pulsar, AlSoltar = soltar, AlElegir = elegir })
 	end)
 	if not conInterfaz then
 		-- Sin interfaz no se puede elegir: mejor devolver el juego que dejarle atascado (el servidor lo mantiene

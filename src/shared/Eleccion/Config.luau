@@ -13,6 +13,8 @@
 	Los textos que lee el jugador están aparte, en Eleccion/Datos/Textos; los efectos, en Eleccion/Datos/EfectosEleccion.
 ]]
 
+local Superficie = require(script.Parent.Superficie)
+
 local Config = {}
 
 -- ===== Reglas =====
@@ -70,13 +72,15 @@ Config.Tiempos = {
 Config.Camara = {
 	-- La escena entera (incluida la cámara) se monta aquí, lejos del mapa. Solo la ve este cliente.
 	Origen = { 0, 2600, 26000 },
-	-- Encuadre: lo que debe caber SIEMPRE a lo ancho, a la distancia de referencia. El campo de visión vertical
-	-- se calcula con la proporción de la pantalla (ver Eleccion/Encuadre), así en móvil y en un monitor 4:3 se
-	-- ven los dos planetas enteros.
-	MitadAnchoVisible = 58, -- studs a cada lado del centro...
-	DistanciaReferencia = 78, -- ...a esta distancia de la cámara (el plano de los planetas)
+	-- Encuadre: el campo de visión se calcula en cada fotograma para que TODA la escena (planetas con su halo, sol,
+	-- agujero negro, grieta y las dos figuras) se vea entera en cualquier pantalla, dejando libre esta fracción de
+	-- la pantalla en cada borde (ver Eleccion/Encuadre). Arriba y abajo se suman las barras de cine (11 %).
+	-- PROBADO EN STUDIO: con el encuadre anterior, solo por anchura a la distancia de los planetas, la figura humana
+	-- (más cerca de la cámara) quedaba cortada por el borde izquierdo.
+	Margenes = { Lados = 0.05, Arriba = 0.05, Abajo = 0.05 },
+	AltoBarrasCine = 0.11, -- lo que tapan las barras de cine (VFX/Pantalla.Cine) arriba y abajo
 	CampoMinimo = 38, -- grados (pantallas muy anchas)
-	CampoMaximo = 78, -- grados (pantallas casi cuadradas o en vertical)
+	CampoMaximo = 80, -- grados (pantallas casi cuadradas o en vertical)
 	-- Respiración: un vaivén lentísimo para que la imagen no parezca congelada. No la mueve el jugador.
 	Vaiven = { Amplitud = 0.35, Periodo = 9 }, -- studs y segundos
 	-- Al resaltar un lado, la cámara gira un poco hacia él.
@@ -103,113 +107,194 @@ Config.Escena = {
 	EsperaRayoResaltar = 0.45,
 	-- Polvo estelar delante del fondo (partículas por segundo en calidad alta).
 	Polvo = { Tasa = 14, Color = "#BFD4FF" },
+	-- En calidad baja, fracción de continentes, nubes y grietas que se dibujan.
+	DetalleBajo = 0.55,
 }
 
+-- Una mancha fija de la superficie (los polos, por ejemplo). Se da el tamaño de su casquete VISIBLE en grados; la
+-- esfera que hace falta la calcula Eleccion/Superficie.
 export type Mancha = {
 	Direccion: { number }, -- hacia dónde está, desde el centro del planeta
-	Tamano: number, -- radio de la mancha en fracción del radio del planeta
+	Casquete: number, -- radio visible, en grados
 	Elevacion: number, -- cuánto sobresale (fracción del radio)
 	Color: string,
-	Material: string?, -- "Plastico" (por defecto), "Neon", "Roca", "Hielo", "Arena", "Cesped"
+	Material: string?, -- "Plastico" (por defecto), "Neon", "Roca", "Hielo", "Arena", "Cesped", "Basalto", "Lava"
 	Transparencia: number?,
 }
 
 export type Planeta = {
 	Posicion: { number },
 	Radio: number,
-	Color: string, -- océano / superficie base
+	Color: string, -- océano / roca base
 	Material: string?,
 	Eje: { number }, -- eje de giro
 	VueltaSegundos: number, -- lo que tarda en dar una vuelta entera
-	Manchas: { Mancha }, -- continentes, polos, grietas de lava...
-	Nubes: { Mancha }, -- giran un poco más deprisa que el suelo
-	NubesVuelta: number,
-	Atmosfera: { Color: string, Escala: number, Transparencia: number },
+	Continentes: Superficie.ParametrosContinentes, -- continentes o regiones, con degradado por capas
+	Manchas: { Mancha }, -- manchas fijas (polos)
+	CapasNubes: { Superficie.CapaNubes }, -- cada capa gira por su cuenta, a su altura
+	Grietas: {
+		Parametros: Superficie.ParametrosGrietas,
+		Elevacion: number, -- fracción del radio (por encima de todas las capas de roca, para que se vean)
+		Grosor: number, -- studs del núcleo
+		Color: string,
+		Brillo: { Grosor: number, Color: string, Transparencia: number }, -- resplandor alrededor (calidad media o más)
+	}?,
+	-- Contorno de atmósfera (Highlight): un borde fino de color alrededor del planeta y un velo muy tenue encima.
+	Contorno: { Color: string, Transparencia: number, Relleno: string, TransparenciaRelleno: number },
+	Atmosfera: { Color: string, Escala: number, Transparencia: number }, -- esfera de ForceField (1 = no se pone)
 	Halo: { Color: string, Escala: number, Transparencia: number }, -- resplandor exterior (Neon muy transparente)
+	-- Luz suave de halo: una PointLight entre el planeta y la cámara que ilumina su cara visible.
+	LuzHalo: { Color: string, Brillo: number, Rango: number, Distancia: number },
+	-- Partículas que orbitan el planeta (ceniza, energía): cuerpos que giran dejando estela y polvo que flota.
+	Orbitas: {
+		Cantidad: number,
+		Radio: { number }, -- fracción del radio del planeta
+		Vuelta: { number }, -- segundos por vuelta
+		Tamano: number, -- studs
+		Color: { string },
+		Estela: { Tasa: number, Vida: { number }, Color: { string } },
+		Polvo: { Tasa: number, Vida: { number }, Velocidad: { number }, Color: { string } },
+	}?,
 }
 
 -- ----- Planeta de los Humanos: como la Tierra -----
 -- Océano azul profundo: PROBADO EN STUDIO, con la luz nocturna de la escena el azul de antes (#1D63C9) se leía celeste.
-local AZUL, VERDE, VERDE_OSCURO, TIERRA, HIELO = "#0B2F6E", "#3E9B45", "#2C7034", "#A88B57", "#F2F7FF"
-
 Config.PlanetaHumanos = {
 	Posicion = { -33, 3, -78 },
 	Radio = 17,
-	Color = AZUL,
+	Color = "#0B2F6E",
 	Material = "Plastico",
 	Eje = { 0.18, 1, 0.08 },
 	VueltaSegundos = 90,
+	-- Continentes con degradado del borde al centro: agua clara de costa, praderas, bosques y montañas.
+	Continentes = {
+		Semilla = 11,
+		Cantidad = 6,
+		Manchas = { 3, 5 },
+		Casquete = { 9, 15 },
+		Dispersion = 14,
+		Capas = {
+			{ Color = "#1F64A8", Material = "Plastico", Elevacion = 0.006, Escala = 1.3, Proporcion = 1 }, -- costa
+			{ Color = "#4F9446", Material = "Cesped", Elevacion = 0.02, Escala = 1, Proporcion = 1 }, -- pradera
+			{ Color = "#2D6A33", Material = "Cesped", Elevacion = 0.03, Escala = 0.62, Proporcion = 0.7 }, -- bosque
+			{ Color = "#8A7A58", Material = "Roca", Elevacion = 0.04, Escala = 0.32, Proporcion = 0.4 }, -- montaña
+		},
+	},
 	Manchas = {
-		-- Continentes: varias esferas que asoman del océano y se solapan, con contornos irregulares.
-		{ Direccion = { 0.55, 0.35, 0.75 }, Tamano = 0.46, Elevacion = 0.018, Color = VERDE },
-		{ Direccion = { 0.75, 0.05, 0.62 }, Tamano = 0.36, Elevacion = 0.016, Color = VERDE_OSCURO },
-		{ Direccion = { 0.35, -0.3, 0.88 }, Tamano = 0.32, Elevacion = 0.017, Color = VERDE },
-		{ Direccion = { 0.62, 0.15, 0.78 }, Tamano = 0.2, Elevacion = 0.026, Color = TIERRA, Material = "Arena" },
-		{ Direccion = { -0.65, 0.4, 0.62 }, Tamano = 0.42, Elevacion = 0.018, Color = VERDE },
-		{ Direccion = { -0.82, 0.1, 0.5 }, Tamano = 0.3, Elevacion = 0.016, Color = VERDE_OSCURO },
-		{ Direccion = { -0.55, -0.45, 0.68 }, Tamano = 0.28, Elevacion = 0.017, Color = TIERRA, Material = "Arena" },
-		{ Direccion = { -0.1, 0.25, -0.95 }, Tamano = 0.5, Elevacion = 0.018, Color = VERDE },
-		{ Direccion = { 0.3, -0.2, -0.92 }, Tamano = 0.34, Elevacion = 0.017, Color = VERDE_OSCURO },
-		{ Direccion = { -0.9, -0.2, -0.35 }, Tamano = 0.3, Elevacion = 0.017, Color = VERDE },
 		-- Casquetes polares.
-		{ Direccion = { 0, 1, 0 }, Tamano = 0.42, Elevacion = 0.02, Color = HIELO, Material = "Hielo" },
-		{ Direccion = { 0.05, -1, 0.1 }, Tamano = 0.36, Elevacion = 0.02, Color = HIELO, Material = "Hielo" },
+		{ Direccion = { 0, 1, 0 }, Casquete = 22, Elevacion = 0.035, Color = "#F2F7FF", Material = "Hielo" },
+		{ Direccion = { 0.05, -1, 0.1 }, Casquete = 17, Elevacion = 0.035, Color = "#F2F7FF", Material = "Hielo" },
 	},
-	Nubes = {
-		{ Direccion = { 0.3, 0.55, 0.78 }, Tamano = 0.3, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.25 },
-		{ Direccion = { -0.4, 0.2, 0.9 }, Tamano = 0.26, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.3 },
-		{ Direccion = { 0.8, -0.35, 0.5 }, Tamano = 0.24, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.3 },
-		{ Direccion = { -0.2, -0.6, 0.78 }, Tamano = 0.22, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.35 },
-		{ Direccion = { -0.85, 0.45, -0.25 }, Tamano = 0.3, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.25 },
-		{ Direccion = { 0.5, 0.3, -0.8 }, Tamano = 0.28, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.3 },
-		{ Direccion = { 0.1, 0.85, 0.5 }, Tamano = 0.2, Elevacion = 0.05, Color = "#FFFFFF", Transparencia = 0.35 },
+	-- Tres capas de nubes a distintas alturas, cada una girando a su ritmo y sobre su propio eje.
+	CapasNubes = {
+		{
+			Semilla = 21,
+			Cantidad = 9,
+			Casquete = { 8, 15 },
+			Elevacion = 0.06,
+			Color = "#FFFFFF",
+			Transparencia = 0.2,
+			Vuelta = 70,
+			Eje = { 0.18, 1, 0.08 },
+		},
+		{
+			Semilla = 22,
+			Cantidad = 7,
+			Casquete = { 10, 18 },
+			Elevacion = 0.085,
+			Color = "#EEF5FF",
+			Transparencia = 0.45,
+			Vuelta = 52,
+			Eje = { 0.3, 1, -0.1 },
+		},
+		{
+			Semilla = 23,
+			Cantidad = 6,
+			Casquete = { 6, 11 },
+			Elevacion = 0.11,
+			Color = "#FFFFFF",
+			Transparencia = 0.62,
+			Vuelta = 40,
+			Eje = { -0.1, 1, 0.2 },
+		},
 	},
-	NubesVuelta = 70,
-	-- Sin atmósfera (Transparencia 1): PROBADO EN STUDIO, la esfera de ForceField lavaba el planeta entero de celeste
-	-- (el ForceField casi no hace caso a la transparencia). El halo, muy tenue, basta para el borde.
+	Grietas = nil,
+	Contorno = { Color = "#8FD3FF", Transparencia = 0.3, Relleno = "#5FB2FF", TransparenciaRelleno = 0.9 },
+	-- Sin esfera de atmósfera (Transparencia 1): PROBADO EN STUDIO, la esfera de ForceField lavaba el planeta entero de
+	-- celeste (el ForceField casi no hace caso a la transparencia). La atmósfera la hace el contorno.
 	Atmosfera = { Color = "#7FC8FF", Escala = 1.09, Transparencia = 1 },
-	Halo = { Color = "#5FB2FF", Escala = 1.22, Transparencia = 0.97 },
+	Halo = { Color = "#5FB2FF", Escala = 1.22, Transparencia = 0.95 },
+	LuzHalo = { Color = "#A8DCFF", Brillo = 0.7, Rango = 30, Distancia = 7 },
+	Orbitas = nil,
 } :: Planeta
 
--- ----- Planeta de los Monstruos: oscuro, con venas de lava y niebla púrpura -----
-local ROCA, ROCA_CLARA, LAVA, LAVA_VIVA = "#1A1420", "#2B2230", "#FF2A3C", "#FF7A2A"
-
+-- ----- Planeta de los Monstruos: roca morada y roja, grietas de lava, niebla y ceniza -----
 Config.PlanetaMonstruos = {
 	Posicion = { 33, -1, -78 },
 	Radio = 17,
-	Color = "#120E16",
-	Material = "Roca",
+	Color = "#140A1C",
+	Material = "Basalto",
 	Eje = { -0.25, 1, 0.1 },
 	VueltaSegundos = 120,
-	Manchas = {
-		-- Relieve de roca más clara.
-		{ Direccion = { -0.5, 0.4, 0.77 }, Tamano = 0.4, Elevacion = 0.02, Color = ROCA_CLARA, Material = "Roca" },
-		{ Direccion = { 0.6, -0.3, 0.74 }, Tamano = 0.36, Elevacion = 0.02, Color = ROCA, Material = "Roca" },
-		{ Direccion = { 0.1, 0.7, -0.7 }, Tamano = 0.44, Elevacion = 0.02, Color = ROCA_CLARA, Material = "Roca" },
-		{ Direccion = { -0.7, -0.5, -0.5 }, Tamano = 0.38, Elevacion = 0.02, Color = ROCA, Material = "Roca" },
-		-- Venas de lava: manchas pequeñas de Neon, solo un poco por encima de la roca (brillan entre el relieve).
-		{ Direccion = { -0.15, 0.1, 0.98 }, Tamano = 0.12, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { 0.05, -0.12, 0.99 }, Tamano = 0.1, Elevacion = 0.006, Color = LAVA_VIVA, Material = "Neon" },
-		{ Direccion = { 0.25, 0.3, 0.92 }, Tamano = 0.09, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { -0.4, -0.25, 0.88 }, Tamano = 0.08, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { 0.45, 0.05, 0.89 }, Tamano = 0.07, Elevacion = 0.006, Color = LAVA_VIVA, Material = "Neon" },
-		{ Direccion = { -0.8, 0.2, 0.55 }, Tamano = 0.1, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { 0.75, 0.4, 0.5 }, Tamano = 0.09, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { 0.3, -0.6, 0.74 }, Tamano = 0.08, Elevacion = 0.006, Color = LAVA_VIVA, Material = "Neon" },
-		{ Direccion = { -0.2, 0.75, 0.62 }, Tamano = 0.07, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { 0.2, 0.2, -0.95 }, Tamano = 0.11, Elevacion = 0.006, Color = LAVA, Material = "Neon" },
-		{ Direccion = { -0.6, -0.1, -0.78 }, Tamano = 0.09, Elevacion = 0.006, Color = LAVA_VIVA, Material = "Neon" },
+	-- Regiones de roca: morado oscuro por fuera, rojo sangre y roca agrietada por dentro.
+	Continentes = {
+		Semilla = 31,
+		Cantidad = 5,
+		Manchas = { 3, 4 },
+		Casquete = { 10, 16 },
+		Dispersion = 14,
+		Capas = {
+			{ Color = "#2A0F33", Material = "Roca", Elevacion = 0.012, Escala = 1.25, Proporcion = 1 },
+			{ Color = "#3B0F22", Material = "Basalto", Elevacion = 0.022, Escala = 0.9, Proporcion = 0.8 },
+			{ Color = "#5A1424", Material = "Lava", Elevacion = 0.03, Escala = 0.45, Proporcion = 0.5 },
+		},
 	},
-	Nubes = {
-		-- Bancos de niebla púrpura, más transparentes que las nubes humanas.
-		{ Direccion = { 0.4, 0.5, 0.76 }, Tamano = 0.34, Elevacion = 0.045, Color = "#3A1450", Transparencia = 0.45 },
-		{ Direccion = { -0.6, -0.35, 0.72 }, Tamano = 0.3, Elevacion = 0.045, Color = "#2A0E3A", Transparencia = 0.5 },
-		{ Direccion = { -0.3, 0.6, -0.74 }, Tamano = 0.32, Elevacion = 0.045, Color = "#3A1450", Transparencia = 0.45 },
-		{ Direccion = { 0.7, -0.4, -0.6 }, Tamano = 0.28, Elevacion = 0.045, Color = "#2A0E3A", Transparencia = 0.5 },
+	Manchas = {},
+	-- Bancos de niebla púrpura, más transparentes que las nubes humanas.
+	CapasNubes = {
+		{
+			Semilla = 51,
+			Cantidad = 6,
+			Casquete = { 10, 16 },
+			Elevacion = 0.05,
+			Color = "#3A1450",
+			Transparencia = 0.5,
+			Vuelta = 95,
+			Eje = { -0.25, 1, 0.1 },
+		},
+		{
+			Semilla = 52,
+			Cantidad = 5,
+			Casquete = { 8, 14 },
+			Elevacion = 0.075,
+			Color = "#5A1430",
+			Transparencia = 0.62,
+			Vuelta = 68,
+			Eje = { 0.2, 1, 0.25 },
+		},
 	},
-	NubesVuelta = 95,
-	Atmosfera = { Color = "#B0204A", Escala = 1.08, Transparencia = 0.15 },
+	-- Grietas luminosas de lava: líneas quebradas de Neon con un resplandor rojo alrededor.
+	Grietas = {
+		Parametros = { Semilla = 41, Cantidad = 7, Segmentos = 6, Paso = 7, Zigzag = 35 },
+		Elevacion = 0.04,
+		Grosor = 0.45,
+		Color = "#FFB25A",
+		Brillo = { Grosor = 1.4, Color = "#FF2A1E", Transparencia = 0.55 },
+	},
+	Contorno = { Color = "#FF2A45", Transparencia = 0.3, Relleno = "#7A1FA0", TransparenciaRelleno = 0.9 },
+	Atmosfera = { Color = "#B0204A", Escala = 1.08, Transparencia = 1 },
 	Halo = { Color = "#7A1FA0", Escala = 1.24, Transparencia = 0.92 },
+	LuzHalo = { Color = "#FF2A55", Brillo = 1.1, Rango = 30, Distancia = 7 },
+	-- Ceniza y energía oscura orbitando: brasas que giran dejando estela, y polvo que flota alrededor.
+	Orbitas = {
+		Cantidad = 5,
+		Radio = { 1.15, 1.45 },
+		Vuelta = { 9, 16 },
+		Tamano = 0.35,
+		Color = { "#FF6A3A", "#B03BFF" },
+		Estela = { Tasa = 10, Vida = { 1.5, 2.5 }, Color = { "#FF5A2A", "#5A1A6A" } },
+		Polvo = { Tasa = 18, Vida = { 3, 5 }, Velocidad = { 0.5, 1.5 }, Color = { "#FF7A3A", "#3A1A40" } },
+	},
 } :: Planeta
 
 -- ----- El sol de los Humanos (detrás de su planeta, arriba a la izquierda) -----
@@ -236,42 +321,46 @@ Config.AgujeroNegro = {
 	Luz = { Posicion = { 58, 18, -98 }, Color = "#FF3A55", Brillo = 3.2, Rango = 55 },
 }
 
--- ----- La grieta (en medio) -----
+-- ----- La grieta (en medio): el elemento más llamativo de la pantalla -----
+-- Cian #3DF2FF con destellos blancos: el color de la energía del vacío, distinto del azul humano y del rojo monstruo.
 Config.Grieta = {
 	Posicion = { 0, 0, -70 },
-	Alto = 66, -- de punta a punta
+	Alto = 56, -- de punta a punta (más alta, el encuadre tendría que abrirse y todo se vería más pequeño)
 	Puntos = 22, -- vértices del zigzag (en calidad baja se usan la mitad)
 	Desvio = 4.2, -- cuánto se aparta el zigzag del centro (en el medio; en las puntas, nada)
 	Temblor = 0.7, -- cuánto ondula con el tiempo
 	VelocidadTemblor = 1.6,
 	Semilla = 7, -- forma del zigzag (cambiarla da otra grieta)
 	-- Capas del trazo (cintas de luz que siempre miran a la cámara), de atrás adelante. Grosor en studs en el centro
-	-- de la grieta (en las puntas, la mitad); Brillo > 1 hace que resplandezca; Pulso = cuánto late el grosor; Emite =
-	-- false para el vacío (negro, no suma luz). Lado = -1 / 1: es un borde, desplazado a ese lado del vacío.
-	-- Minimo: nivel de calidad (VFX/Calidad) a partir del cual se dibuja.
+	-- de la grieta (en las puntas, la mitad); Brillo > 1 hace que resplandezca (y sube con cada latido); Pulso = cuánto
+	-- late el grosor; Emite = false para el vacío (negro, no suma luz). Lado = -1 / 1: es un borde, desplazado a ese
+	-- lado del vacío. Minimo: nivel de calidad (VFX/Calidad) a partir del cual se dibuja.
 	Capas = {
-		{ Grosor = 7, Color = "#6A1FFF", Transparencia = 0.72, Brillo = 1.6, Pulso = 0.25 }, -- halo
-		{ Grosor = 3.2, Color = "#C04BFF", Transparencia = 0.45, Brillo = 2.2, Pulso = 0.2, Minimo = "Medio" },
-		{ Grosor = 1.7, Color = "#020005", Transparencia = 0.02, Brillo = 0, Pulso = 0.12, Emite = false }, -- vacío
-		{ Grosor = 0.35, Color = "#F2D6FF", Transparencia = 0, Brillo = 4, Pulso = 0.1, Lado = -1 }, -- bordes
-		{ Grosor = 0.35, Color = "#F2D6FF", Transparencia = 0, Brillo = 4, Pulso = 0.1, Lado = 1 },
+		{ Grosor = 9, Color = "#3DF2FF", Transparencia = 0.62, Brillo = 2.5, Pulso = 0.55 }, -- halo
+		{ Grosor = 4, Color = "#3DF2FF", Transparencia = 0.3, Brillo = 3.5, Pulso = 0.4, Minimo = "Medio" },
+		{ Grosor = 1.7, Color = "#010407", Transparencia = 0.02, Brillo = 0, Pulso = 0.2, Emite = false }, -- vacío
+		{ Grosor = 0.45, Color = "#FFFFFF", Transparencia = 0, Brillo = 6, Pulso = 0.25, Lado = -1 }, -- bordes
+		{ Grosor = 0.45, Color = "#FFFFFF", Transparencia = 0, Brillo = 6, Pulso = 0.25, Lado = 1 },
 	},
+	-- Cuánto sube el brillo de las capas en cada latido (1 = el doble en el pico).
+	BrilloLatido = 1.2,
 	-- Grietas secundarias que salen de la principal (halo y núcleo). No se dibujan en calidad baja.
 	Ramas = {
-		Cantidad = 6,
-		Largo = { 5, 11 },
+		Cantidad = 7,
+		Largo = { 5, 12 },
 		Puntos = 4,
-		Halo = { Grosor = 2.2, Color = "#8A2BFF", Transparencia = 0.6, Brillo = 1.8 },
-		Nucleo = { Grosor = 0.4, Color = "#F2D6FF", Transparencia = 0, Brillo = 3.5 },
+		Halo = { Grosor = 2.6, Color = "#3DF2FF", Transparencia = 0.5, Brillo = 2.5 },
+		Nucleo = { Grosor = 0.45, Color = "#FFFFFF", Transparencia = 0, Brillo = 5 },
 	},
-	PeriodoLatido = 1.7, -- segundos entre latidos
-	-- Luz violeta del centro.
-	Luz = { Color = "#B04BFF", Brillo = 2.5, Rango = 45 },
+	PeriodoLatido = 1.3, -- segundos entre latidos (en cada uno, un destello blanco: Eleccion_Grieta_Latido)
+	-- Luz cian del centro.
+	Luz = { Color = "#3DF2FF", Brillo = 4, Rango = 50 },
 	-- Partículas que salen de la grieta (por segundo, en calidad alta; se reducen con VFX/Calidad).
-	Motas = { Tasa = 40, Color = { "#FFFFFF", "#C04BFF", "#5A1FB0" } },
-	Vacio = { Tasa = 10, Color = "#05010A" }, -- jirones oscuros: el vacío que se escapa
+	Motas = { Tasa = 80, Color = { "#FFFFFF", "#3DF2FF", "#1AA8C8" } },
+	Destellos = { Tasa = 8, Color = "#FFFFFF" }, -- chispas blancas grandes y breves
+	Vacio = { Tasa = 10, Color = "#010407" }, -- jirones oscuros: el vacío que se escapa
 	-- Cada cuánto salta un chispazo de energía (receta Eleccion_Grieta_Chispazo).
-	IntervaloChispazo = { 0.9, 2.1 },
+	IntervaloChispazo = { 0.6, 1.5 },
 }
 
 -- ----- Las figuras de cada bando (R6, en primer plano, abajo) -----
@@ -303,7 +392,7 @@ export type Figura = {
 Config.FiguraHumanos = {
 	-- De pie con los pies sobre la franja de abajo, junto a su panel (PROBADO EN STUDIO: más abajo, en pantallas
 	-- anchas como la de Studio o un móvil apaisado, el encuadre las dejaba fuera).
-	Posicion = { -30, -6, -44 },
+	Posicion = { -28, -6, -44 },
 	Escala = 2.2,
 	GiroY = -18,
 	-- Luz de relleno que ilumina la figura (posición relativa a la figura).
@@ -376,8 +465,33 @@ Config.Interfaz = {
 	GuisPermitidas = { "EleccionBando", "EleccionCortina", "VFXCine" },
 	-- Interfaces de Roblox que se ocultan mientras se elige (se devuelven como estaban).
 	CoreGuiOcultas = { "Backpack", "Health", "EmotesMenu" },
-	-- Barras de cine (Pantalla.Cine) mientras se elige.
-	BarrasCine = true,
+	-- Barras de cine (Pantalla.Cine) mientras se elige. Apagadas: tapaban el 22 % del alto (en un móvil, más de 80
+	-- píxeles) y, para que la escena entera cupiera entre ellas con su margen, había que alejar mucho la cámara.
+	BarrasCine = false,
+	-- Tamaño de la letra (píxeles). Los tamaños de diseño (a 1280 x 720) siguen la escala de la pantalla, pero nunca
+	-- bajan de estos mínimos (PROBADO EN STUDIO: en móvil la letra pequeña se quedaba en unos 8 px). Es móvil si el
+	-- dispositivo es táctil o la pantalla es pequeña (menos de 600 de ancho, o menos de 900 x 500).
+	Letra = { MinimoMovil = 14, MinimoOrdenador = 13 },
+	-- Títulos de una línea: TextScaled dentro de una caja de alto proporcional a la pantalla (AltoPantalla), con un
+	-- UITextSizeConstraint entre el mínimo de letra y Maximo. Así escalan con la pantalla y nunca se salen del panel.
+	Titulos = {
+		Titulo = { AltoPantalla = 0.075, Maximo = 60 },
+		NombreBando = { AltoPantalla = 0.058, Maximo = 46 },
+		NombreConfirmado = { AltoPantalla = 0.12, Maximo = 84 },
+	},
+	-- Hueco (píxeles) entre los paneles y el texto de ayuda de abajo.
+	HuecoPie = 10,
+}
+
+-- ===== Reaparición al volver al juego =====
+-- Al cerrar la pantalla se busca el suelo con un rayo hacia el centro del planeta y el personaje se pone encima.
+-- PROBADO EN STUDIO: al terminar, el personaje quedaba enterrado (solo se le veía el gorro) y el controlador del
+-- planeta, sin suelo debajo, lo dejaba quieto ahí.
+Config.Reaparicion = {
+	AlturaSobreSuelo = 5, -- studs por encima de la superficie (cae suave hasta sus pies)
+	AlturaRayo = 40, -- el rayo sale desde esta altura por encima del personaje...
+	LargoRayo = 160, -- ...y busca el suelo hasta esta distancia
+	FotogramasEspera = 1, -- fotogramas entre recolocarlo y devolverle el control (la gravedad lo engancha)
 }
 
 -- Ajustes de la iluminación del cliente mientras se ve la escena (se devuelven como estaban al terminar).
@@ -385,6 +499,8 @@ Config.Iluminacion = {
 	ExposureCompensation = 0.1,
 	Contraste = 0.18, -- ColorCorrection propia de la escena
 	Saturacion = 0.22,
+	-- Resplandor sutil propio de la escena (se quita al terminar): halos de los planetas, lava y la grieta.
+	Resplandor = { Intensidad = 0.35, Tamano = 28, Umbral = 1.05 },
 }
 
 return Config
