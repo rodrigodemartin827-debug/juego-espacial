@@ -101,6 +101,16 @@ return function(Marco)
 			Marco.distinto(Minerales.Elegir("Planeta", -5), nil)
 		end)
 
+		Marco.prueba("las rarezas se escriben con sus tildes (la ficha mostraba «COMUN»)", function()
+			local validas = { ["Común"] = true, ["Poco común"] = true, ["Rara"] = true, ["Épica"] = true }
+			for rareza in Especies.ColoresRareza do
+				Marco.verdadero(validas[rareza], `rareza sin tildes o desconocida: '{rareza}'`)
+			end
+			for id, especie in Especies.Lista do
+				Marco.verdadero(validas[especie.Rareza], `{id}: rareza '{especie.Rareza}'`)
+			end
+		end)
+
 		Marco.prueba("las especies tienen ficha completa y hay una por cada mineral", function()
 			local categorias = { Criatura = 0, Planta = 0, Mineral = 0 }
 			for id, especie in Especies.Lista do
