@@ -407,6 +407,14 @@ return function(Marco)
 			Marco.verdadero(Encuadre.TamanoLetra(13, d) >= 14)
 		end)
 
+		Marco.prueba("ningún texto de la pantalla de elección tiene TextWrapped = false", function()
+			local fuente = fs.readFile("src/client/Eleccion/Interfaz.luau")
+			Marco.esNil(
+				string.find(fuente, "TextWrapped = false", 1, true),
+				"los títulos deben poder pasar a dos líneas"
+			)
+		end)
+
 		Marco.prueba("en PC la letra sigue la escala de la pantalla y tampoco se queda diminuta", function()
 			local grande = Encuadre.Disposicion(2560, 1440, false, letra)
 			Marco.verdadero(Encuadre.TamanoLetra(17, grande) > 17, "en una pantalla grande crece")
@@ -426,6 +434,8 @@ return function(Marco)
 					390 * ajustes.AltoPantalla >= letra.MinimoMovil,
 					`{nombre}: en móvil no cabe ni el mínimo`
 				)
+				-- Un título nunca puede quedar más pequeño que la letra normal (PROBADO EN STUDIO: salían diminutos).
+				Marco.verdadero(ajustes.MinimoPx >= letra.MinimoMovil * 1.6, `{nombre}: alto mínimo demasiado bajo`)
 			end
 		end)
 	end)

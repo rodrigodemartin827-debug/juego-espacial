@@ -54,7 +54,7 @@ type Panel = {
 }
 
 -- Un texto con su tamaño de diseño. `Titulo` = ajustes de título de una línea (Config.Interfaz.Titulos).
-type Texto = { Label: TextLabel, Base: number, Titulo: { AltoPantalla: number, Maximo: number }? }
+type Texto = { Label: TextLabel, Base: number, Titulo: { AltoPantalla: number, MinimoPx: number, Maximo: number }? }
 
 local FUENTE_TITULO = Enum.Font.GothamBlack
 local FUENTE_TEXTO = Enum.Font.GothamMedium
@@ -102,11 +102,13 @@ local function etiqueta(padre: Instance, texto: string, base: number, fuente: En
 	return label
 end
 
--- Un título de una línea: TextScaled en una caja de alto proporcional a la pantalla, con su UITextSizeConstraint.
+-- Un título: TextScaled en una caja de alto proporcional a la pantalla (con un mínimo en píxeles), con su
+-- UITextSizeConstraint. TextWrapped = true: si no cabe en una línea, pasa a dos en vez de encogerse hasta una
+-- línea diminuta (PROBADO EN STUDIO: en pantallas pequeñas los títulos salían diminutos).
 local function titulo(
 	padre: Instance,
 	texto: string,
-	ajustes: { AltoPantalla: number, Maximo: number },
+	ajustes: { AltoPantalla: number, MinimoPx: number, Maximo: number },
 	fuente: Enum.Font,
 	colorTexto: Color3
 ): TextLabel
@@ -116,7 +118,7 @@ local function titulo(
 	label.Font = fuente
 	label.TextColor3 = colorTexto
 	label.TextScaled = true
-	label.TextWrapped = false
+	label.TextWrapped = true
 	label.Size = UDim2.fromScale(1, 0)
 	local limite = Instance.new("UITextSizeConstraint")
 	limite.Parent = label
@@ -133,7 +135,7 @@ local function aplicarLetra()
 		local ajustes = texto.Titulo
 		if ajustes then
 			local minimo = disposicion.LetraMinima
-			local caja = math.max(math.floor(alto * ajustes.AltoPantalla + 0.5), minimo + 4)
+			local caja = math.max(math.floor(alto * ajustes.AltoPantalla + 0.5), ajustes.MinimoPx, minimo + 4)
 			label.Size = UDim2.new(1, 0, 0, caja)
 			local limite = label:FindFirstChildOfClass("UITextSizeConstraint")
 			if limite then

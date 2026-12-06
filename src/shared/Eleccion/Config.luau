@@ -472,12 +472,13 @@ Config.Interfaz = {
 	-- bajan de estos mínimos (PROBADO EN STUDIO: en móvil la letra pequeña se quedaba en unos 8 px). Es móvil si el
 	-- dispositivo es táctil o la pantalla es pequeña (menos de 600 de ancho, o menos de 900 x 500).
 	Letra = { MinimoMovil = 14, MinimoOrdenador = 13 },
-	-- Títulos de una línea: TextScaled dentro de una caja de alto proporcional a la pantalla (AltoPantalla), con un
-	-- UITextSizeConstraint entre el mínimo de letra y Maximo. Así escalan con la pantalla y nunca se salen del panel.
+	-- Títulos: TextScaled (con TextWrapped) dentro de una caja de alto proporcional a la pantalla (AltoPantalla), que
+	-- nunca baja de MinimoPx píxeles, con un UITextSizeConstraint entre el mínimo de letra y Maximo. Así escalan con la
+	-- pantalla, nunca se salen del panel y en un móvil no se quedan diminutos.
 	Titulos = {
-		Titulo = { AltoPantalla = 0.075, Maximo = 60 },
-		NombreBando = { AltoPantalla = 0.058, Maximo = 46 },
-		NombreConfirmado = { AltoPantalla = 0.12, Maximo = 84 },
+		Titulo = { AltoPantalla = 0.075, MinimoPx = 30, Maximo = 60 },
+		NombreBando = { AltoPantalla = 0.058, MinimoPx = 26, Maximo = 46 },
+		NombreConfirmado = { AltoPantalla = 0.12, MinimoPx = 44, Maximo = 84 },
 	},
 	-- Hueco (píxeles) entre los paneles y el texto de ayuda de abajo.
 	HuecoPie = 10,
