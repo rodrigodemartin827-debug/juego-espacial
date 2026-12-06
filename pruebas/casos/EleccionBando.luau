@@ -1108,8 +1108,11 @@ return function(Marco)
 				Marco.verdadero(r.FotogramasCarga >= 2 and r.FotogramasCarga <= 5, "2 o 3 fotogramas para el terreno")
 				Marco.verdadero(r.FotogramasEspera >= 1, "un fotograma antes de devolver los controles")
 				Marco.verdadero(r.EsperaDesanclaje > 0)
-				Marco.verdadero(r.Vigilancia >= 5, "la vigilancia debe durar lo que tarda la colocación del servidor")
-				Marco.verdadero(r.IntervaloVigilancia > 0 and r.IntervaloVigilancia <= 0.5)
+				Marco.verdadero(
+					r.Vigilancia >= 60,
+					"generar el terreno sin hornear tarda unos 48 s: la vigilancia debe cubrirlo"
+				)
+				Marco.verdadero(r.IntervaloVigilancia >= 0.5 and r.IntervaloVigilancia <= 1)
 				-- Recolocar a alguien de pie no debe ocurrir: lo que se le suma debe superar la tolerancia de "enterrado".
 				Marco.falso(Suelo.Enterrado(r.AlturaSobreSuelo, r.AlturaRaiz, r.Tolerancia))
 			end

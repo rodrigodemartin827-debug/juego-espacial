@@ -17,9 +17,11 @@
 	  5. Si no encuentra suelo (terreno sin cargar), lo lleva a la aparición por defecto de su bando (el puerto).
 	Quien llama espera después Config.Reaparicion.FotogramasEspera fotogramas antes de devolver los controles.
 
-	Vigilar (después de devolver los controles): durante Config.Reaparicion.Vigilancia segundos se comprueba que la
-	raíz no quede por debajo del TERRENO (solo el Terrain cuenta: estar bajo un tejado no es estar enterrado). Si queda,
-	se vuelve a poner encima. Cubre la colocación del servidor que llega tarde.
+	Vigilar (después de devolver los controles): durante Config.Reaparicion.Vigilancia segundos (60) se comprueba que
+	la raíz no quede por debajo del TERRENO (solo el Terrain cuenta: estar bajo un tejado no es estar enterrado). Si
+	queda, se vuelve a poner encima. Cubre la colocación del servidor que llega tarde. Si al acabar el rayo SIGUE sin
+	encontrar terreno (PROBADO EN STUDIO: sin el terreno horneado, generarlo tarda unos 48 s), se lleva al jugador a la
+	aparición de su bando. En producción el terreno viene horneado en el lugar y esto no debería hacer falta.
 
 	El personaje es del cliente (propiedad de red), así que moverlo aquí se replica como cualquier otro movimiento.
 	Las cuentas (¿está enterrado?, ¿dónde se pone?) están en shared/Eleccion/Suelo y se prueban con Lune.
@@ -100,12 +102,27 @@ local function sueloBajo(raiz: BasePart, arriba: Vector3, parametros: RaycastPar
 	return if golpe then golpe.Position else nil
 end
 
--- La aparición por defecto del bando (su puerto), si se conoce. El planeta redondo coloca a los suyos con su propio
--- sistema (Datos.AparicionPropia), así que para él no hay un punto fijo aquí.
+--[[
+	La aparición por defecto del bando: delante de su puerto. En el planeta redondo (experimento de Studio) es el mismo
+	punto que usa server/Experimentos/PlanetaRedondo cuando no hay región montada: 40 studs delante de la boca del
+	hangar, que está sobre la esfera de Terrain en la normal de aterrizaje del planeta.
+]]
 local function aparicionDelBando(bando: string?): Vector3?
 	local planeta = Espacio.PlanetaDeBando(bando)
-	if planeta == nil or DatosPlanetas.AparicionPropia[planeta] then
+	if planeta == nil then
 		return nil
+	end
+	if ExperimentoPlanetaRedondo.Activado() and planeta == ExperimentoPlanetaRedondo.Planeta then
+		local n = DatosPlanetas.Planetas[planeta].NormalAterrizaje
+		local normal = Vector3.new(n.X, n.Y, n.Z).Unit
+		local hundimiento = (ExperimentoPlanetaRedondo.Terreno :: any).Hundimiento or 0
+		local radio = ExperimentoPlanetaRedondo.Radio - hundimiento
+		local centro = ExperimentoPlanetaRedondo.Centro()
+		local suelo = ExperimentoPlanetaRedondo.Marco(centro + normal * radio, normal, Vector3.zAxis)
+		return (suelo * CFrame.new(0, 3.2, -40)).Position
+	end
+	if DatosPlanetas.AparicionPropia[planeta] then
+		return nil -- lo coloca otro sistema y aquí no se sabe dónde
 	end
 	local punto = Espacio.PuntoAparicion(planeta)
 	-- Igual que el servidor (ServicioPlanetas): 3 studs por encima del punto de aparición.
@@ -198,13 +215,14 @@ end
 	Durante Config.Reaparicion.Vigilancia segundos, si la raíz queda por debajo del terreno, se vuelve a poner encima.
 	No bloquea: corre en su propio hilo. Una vigilancia nueva sustituye a la anterior.
 ]]
-function Reaparicion.Vigilar()
+function Reaparicion.Vigilar(bando: string?)
 	vigilancia += 1
 	local mia = vigilancia
 	task.spawn(function()
 		local ajustes = Config.Reaparicion
 		local terreno = parametrosTerreno()
 		local fin = os.clock() + ajustes.Vigilancia
+		local sinTerreno = false -- la última comprobación no encontró terreno bajo el personaje
 		while os.clock() < fin and vigilancia == mia do
 			task.wait(ajustes.IntervaloVigilancia)
 			local personaje = Players.LocalPlayer.Character
@@ -220,6 +238,7 @@ function Reaparicion.Vigilar()
 			end
 			local arriba = arribaEn(raiz.Position)
 			local suelo = sueloBajo(raiz, arriba, terreno)
+			sinTerreno = suelo == nil
 			if suelo == nil then
 				continue
 			end
@@ -232,6 +251,18 @@ function Reaparicion.Vigilar()
 				)
 				ponerDePie(personaje :: Model, raiz, Vector3.new(d[1], d[2], d[3]), arriba)
 			end
+		end
+
+		-- Plan B: pasado el tiempo, sigue sin haber terreno bajo él: a la aparición de su bando.
+		if vigilancia ~= mia or not sinTerreno then
+			return
+		end
+		local personaje = Players.LocalPlayer.Character
+		local raiz = personaje and personaje:FindFirstChild("HumanoidRootPart")
+		local aparicion = aparicionDelBando(bando)
+		if personaje and raiz and raiz:IsA("BasePart") and not raiz.Anchored and aparicion then
+			warn("[Elección] Sigue sin haber terreno bajo el personaje: se le lleva a la aparición de su bando")
+			ponerDePie(personaje, raiz, aparicion, arribaEn(aparicion))
 		end
 	end)
 end

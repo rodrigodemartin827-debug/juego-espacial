@@ -499,8 +499,10 @@ Config.Reaparicion = {
 	FotogramasCarga = 3, -- fotogramas que se dejan al terreno para cargar antes de buscar el suelo
 	-- Después de devolver el control, durante este rato se vigila que no acabe bajo el terreno: la colocación inicial
 	-- del servidor (delante de su casa, o el viaje a su planeta) puede llegar DESPUÉS si se elige muy deprisa.
-	Vigilancia = 12, -- segundos
-	IntervaloVigilancia = 0.25, -- segundos entre comprobaciones
+	-- Si al acabar sigue sin encontrar terreno bajo él (sin el terreno horneado, generarlo tarda unos 48 s), se le lleva
+	-- a la aparición de su bando.
+	Vigilancia = 60, -- segundos
+	IntervaloVigilancia = 0.5, -- segundos entre comprobaciones (no hace falta cada fotograma)
 	AlturaRaiz = 3, -- R6: de pie, el HumanoidRootPart va 3 studs por encima del suelo
 	Tolerancia = 0.75, -- si la raíz está más baja que AlturaRaiz − Tolerancia sobre el terreno, está enterrado
 }

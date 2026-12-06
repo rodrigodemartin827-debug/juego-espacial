@@ -157,7 +157,9 @@ local function desmontar(bando: string?)
 	Reaparicion.EsperarFotogramas()
 	protegido("devolver los controles", Bloqueo.Desactivar)
 	-- Y durante unos segundos se vigila que no acabe bajo el terreno (si el servidor lo coloca más tarde).
-	protegido("vigilar que no quede enterrado", Reaparicion.Vigilar)
+	protegido("vigilar que no quede enterrado", function()
+		Reaparicion.Vigilar(bandoActual)
+	end)
 	if Config.Interfaz.BarrasCine then
 		protegido("quitar las barras de cine", function()
 			Pantalla.Cine(false, 0)
