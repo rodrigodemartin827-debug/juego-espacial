@@ -23,6 +23,28 @@ local MontarRegion = require(script.Parent:WaitForChild("MontarRegion"))
 
 local LodRegion = {}
 
+--[[
+	Ajustes del nivel de gráficos (client/Graficos los cambia; se aplican en la siguiente actualización):
+	  · Distancia: multiplica las distancias de detalle de edificios, mobiliario y terreno.
+	  · Vegetacion: multiplica las distancias de matas y hierba.
+	  · Densidad: fracción (0..1) de matas y hierba que se dibujan.
+	  · Arboles: multiplica las distancias de los árboles.
+	  · ArbolesLejos: fracción (0..1) de los árboles lejanos (versión simple) que se dibujan. Los cercanos, en detalle,
+	    se dibujan siempre: así el pueblo no se ve pelado y se ahorra en los bosques de lejos, que es casi todo lo que
+	    se dibuja (PROBADO EN STUDIO: en Baja, 8.250 de 8.319 plantas eran árboles lejanos).
+	  · ArbolesCompletos: radio (studs) alrededor de la cámara en el que se dibujan TODOS los árboles, aunque sean la
+	    versión simple: el recorte de ArbolesLejos es solo para los bosques del fondo.
+]]
+LodRegion.Ajustes =
+	{ Distancia = 1, Vegetacion = 1, Densidad = 1, Arboles = 1, ArbolesLejos = 1, ArbolesCompletos = 350 }
+
+local function escalar(cfg: { detalle: number, simple: number }, k: number): { detalle: number, simple: number }
+	if k == 1 then
+		return cfg
+	end
+	return { detalle = cfg.detalle * k, simple = cfg.simple * k }
+end
+
 local RADIO_PLANETA = 2400
 local INTERVALO = 0.25 -- segundos entre actualizaciones
 
@@ -49,7 +71,15 @@ type Entrada = {
 	nivel: string,
 }
 
-type Arbol = { tipo: string, categoria: string, cf: CFrame, escala: number, parte: MeshPart?, nivel: string }
+type Arbol = {
+	tipo: string,
+	categoria: string,
+	cf: CFrame,
+	escala: number,
+	parte: MeshPart?,
+	nivel: string,
+	sorteo: number, -- 0..1 fijo por planta: se dibuja si es menor que Ajustes.Densidad
+}
 type TrozoVeg = { centro: Vector3, radio: number, arboles: { Arbol }, activo: boolean }
 
 -- ¿Queda algo (centro, radio) por encima del horizonte visto desde `camara`? (todo en coordenadas del planeta)
@@ -268,6 +298,7 @@ function LodRegion.iniciar(opciones: Opciones): () -> ()
 					escala = a[15] :: number,
 					parte = nil,
 					nivel = "oculto",
+					sorteo = (#arboles * 0.6180339887) % 1,
 				})
 			end
 			trozosVeg[clave] = { centro = info.centro, radio = info.radio, arboles = arboles, activo = false }
@@ -320,10 +351,10 @@ function LodRegion.iniciar(opciones: Opciones): () -> ()
 			if not sobreHorizonte(p, e.centro, e.radio, margen) then
 				nivel = if e.tipo == "terreno" then "simple" else "oculto"
 			elseif e.tipo == "terreno" then
-				nivel = if d <= cfg.terreno.detalle then "detalle" else "simple"
+				nivel = if d <= cfg.terreno.detalle * LodRegion.Ajustes.Distancia then "detalle" else "simple"
 			else
 				local c = (cfg :: any)[if e.tipo == "vegetacion" then "vegetacion" else e.tipo]
-				nivel = nivelPor(d, c or cfg.mobiliario)
+				nivel = nivelPor(d, escalar(c or cfg.mobiliario, LodRegion.Ajustes.Distancia))
 				if e.sitio == "Aurora" and e.tipo == "edificios" and auroraLejos then
 					nivel = "oculto"
 				end
@@ -332,7 +363,9 @@ function LodRegion.iniciar(opciones: Opciones): () -> ()
 		end
 		for _, t in trozosVeg do
 			local d = math.max((p - t.centro).Magnitude - t.radio, 0)
-			local activo = d <= math.max(cfg.vegetacion.simple, cfg.arboles.simple)
+			local ajustes = LodRegion.Ajustes
+			local kVeg, kArb = ajustes.Vegetacion, ajustes.Arboles
+			local activo = d <= math.max(cfg.vegetacion.simple * kVeg, cfg.arboles.simple * kArb)
 			if not activo and not t.activo then
 				continue
 			end
@@ -344,8 +377,19 @@ function LodRegion.iniciar(opciones: Opciones): () -> ()
 					else cfg.vegetacion
 				local pos = a.cf.Position
 				local nivel = "oculto"
-				if activo and sobreHorizonte(p, pos, 30, margen) then
-					nivel = nivelPor((p - pos).Magnitude, c)
+				local arbol = esArbol(a.tipo)
+				local dibujar = arbol or a.sorteo < ajustes.Densidad
+				if activo and dibujar and sobreHorizonte(p, pos, 30, margen) then
+					nivel = nivelPor((p - pos).Magnitude, escalar(c, if arbol then kArb else kVeg))
+					-- De lejos solo una parte de los árboles (los de cerca, siempre).
+					if
+						arbol
+						and nivel == "simple"
+						and a.sorteo >= ajustes.ArbolesLejos
+						and (p - pos).Magnitude > ajustes.ArbolesCompletos
+					then
+						nivel = "oculto"
+					end
 				end
 				ponerArbol(a, nivel)
 			end
