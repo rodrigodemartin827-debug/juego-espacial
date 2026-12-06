@@ -569,8 +569,9 @@ pantalla, temblor y zoom), el otro lado se apaga, la cámara se acerca al planet
 al juego. Con la pantalla en negro, el personaje se coloca 5 studs por encima del terreno (un rayo hacia el centro del
 planeta busca la superficie, `Eleccion/Reaparicion` en el cliente) y se espera un fotograma antes de devolverle los
 controles, para que la gravedad del planeta lo enganche de pie. Antes espera a que el personaje tenga su
-`HumanoidRootPart` y deja 3 fotogramas al terreno; si no encuentra suelo, lo lleva a la aparición de su bando, y durante 12 s
-vigila que no quede bajo el terreno (la colocación del servidor puede llegar tarde si se elige muy deprisa). Quien ya tiene
+`HumanoidRootPart` y deja 3 fotogramas al terreno; si no encuentra suelo, lo lleva a la aparición de su bando, y durante 60 s
+vigila que no quede bajo el terreno (la colocación del servidor puede llegar tarde si se elige muy deprisa); si al acabar
+sigue sin haber terreno bajo él (sin hornear, generarlo tarda unos 48 s), lo lleva a la aparición de su bando. Quien ya tiene
 bando no ve nada de esto (solo un fundido de entrada).
 
 **La luz del juego vuelve como estaba** (`client/Eleccion/Iluminacion`): al montar la escena se guardan todas las
