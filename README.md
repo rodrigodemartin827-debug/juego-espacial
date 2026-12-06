@@ -9,7 +9,8 @@ Por ahora el repositorio contiene la **base técnica** sobre la que se construir
 - un **sistema de red** con RemoteEvents validados en el servidor y límite de peticiones por segundo,
 - un **sistema de datos** con DataStore y **bloqueo de sesión** que guarda bando, nivel, XP, monedas, inventario y
   mejoras de la nave,
-- un primer servicio de ejemplo (elegir bando) que usa los dos sistemas,
+- un primer servicio de ejemplo (elegir bando) que usa los dos sistemas, con la **pantalla de elección de bando** de la
+  primera entrada (planetas, grieta y confirmación con VFX; ver [Elección de bando](#elección-de-bando)),
 - el **sistema de combate** (servidor autoritativo, poderes Rayo y Gravedad, combo, VFX por fases, interfaz y una zona de
   pruebas; ver [Combate](#combate)),
 - el **sistema de naves** (vuelo en el espacio para PC, móvil y mando, vida y escudo, armas validadas en el servidor,
@@ -93,6 +94,7 @@ src/
 ├── shared/                  → ReplicatedStorage.Shared (servidor y cliente)
 │   ├── Datos/Tipos          Tipos de los datos del jugador
 │   ├── Juego/Bandos         Humanos, Monstruos y "Ninguno"
+│   ├── Eleccion/            Pantalla de elección de bando: datos (escena, textos, efectos) y reglas puras
 │   ├── Combate/             Datos y reglas del combate (ver más abajo)
 │   ├── Naves/               Datos y reglas puras de las naves (ver Naves)
 │   ├── Exploracion/         Escáner, minerales, inventario y crafteo: datos y reglas puras (ver Exploración)
@@ -113,7 +115,7 @@ src/
 │       │   └── AlmacenMemoria   DataStore falso para Studio
 │       ├── ServicioReplicacion  Envía al cliente una copia de sus datos
 │       ├── ServicioPersonaje    Garantiza que todos los personajes son R6
-│       ├── ServicioBandos       Ejemplo: elegir bando
+│       ├── ServicioBandos       Elegir bando (una sola vez) y proteger al jugador mientras elige
 │       ├── ServicioCombate      Combate: cooldown, energía, alcance, daño (autoritativo)
 │       ├── ServicioNaves/       Naves: despegue, vida y escudo, armas, choques, vigilancia
 │       ├── ServicioAsteroides   Campos de asteroides generados por código (con vetas de mineral)
@@ -132,6 +134,7 @@ src/
     ├── Combate/             Entrada, interfaz (vida, energía, cooldowns), números de daño
     ├── Naves/               Vuelo, cámara, panel de mandos, controles y efectos de las naves
     ├── Exploracion/         Escáner (Q), pico (R), ficha, bodega (I), mesa de crafteo y efectos de escaneo
+    ├── Eleccion/            Pantalla de elección de bando: escena 3D, interfaz, bloqueo de controles
     ├── Tiendas/             Panel de compra y animación de las persianas
     └── VFX/                 Motor de efectos visuales (lo usan el combate y las naves)
 
@@ -541,6 +544,58 @@ falta recolectar y refinar materiales; las monedas se ganan escaneando.
 - El pico no tiene animación propia ni herramienta en la mano; los golpes se ven por los efectos del mineral.
 - El XP se acumula pero todavía no hay sistema de niveles del jugador (el pico mejora con `datos.Nivel` cuando exista).
 
+## Elección de bando
+
+La **primera vez** que un jugador entra (su bando guardado es `Ninguno`), en lugar del juego ve la pantalla de elección:
+cámara fija, sin poder moverse ni girar la cámara y sin la interfaz del juego. A la izquierda, el planeta de los
+**Humanos** (océano, continentes con degradado de costa, pradera, bosque y montaña, polos, tres capas de nubes, contorno de
+atmósfera azul y su sol) con un explorador; en medio, la **grieta** cian (`#3DF2FF`), lo más llamativo de la pantalla: bordes
+blancos, vacío negro, ramas, motas densas, destellos blancos y un latido visible; a la derecha, el planeta de los
+**Monstruos** (roca morada y roja, grietas luminosas de lava, niebla, ceniza y brasas en órbita, halo rojo y morado y un
+agujero negro por sol) con su monstruo. Los continentes, las nubes y las grietas se generan con semilla
+(`Eleccion/Superficie`).
+
+- **Ratón**: al pasar por una mitad, ese lado se resalta (el planeta crece y se ilumina, la cámara gira un poco hacia él,
+  la grieta le lanza un rayo y se despliega su panel con sus ventajas). Un clic lo elige: la pantalla sigue ella misma el
+  pulsar y soltar sobre el mismo lado (`Flujo.Pulsar` / `Flujo.Soltar`), sin depender del `Activated` de Roblox.
+- **Táctil**: los dos paneles se ven siempre; tocar una mitad la resalta y soltar el dedo sobre ella la elige. La letra
+  nunca baja de 14 px en móvil (`Config.Interfaz.Letra`); los títulos escalan con la pantalla (`TextScaled` con
+  `UITextSizeConstraint`).
+- **Teclado / mando**: ◀ ▶ (o A / D) para resaltar, Intro / Ⓐ para elegir.
+
+Al elegir, el planeta "toma aire" mientras responde el servidor (anticipación); cuando confirma, la escena se congela un
+instante y estalla la confirmación (`Eleccion_Confirmar_<Bando>`: destellos, ondas, rayos desde la grieta, destello de
+pantalla, temblor y zoom), el otro lado se apaga, la cámara se acerca al planeta elegido y todo se funde a negro para volver
+al juego. Con la pantalla en negro, el personaje se coloca 5 studs por encima del terreno (un rayo hacia el centro del
+planeta busca la superficie, `Eleccion/Reaparicion` en el cliente) y se espera un fotograma antes de devolverle los
+controles, para que la gravedad del planeta lo enganche de pie. Antes espera a que el personaje tenga su
+`HumanoidRootPart` y deja 3 fotogramas al terreno; si no encuentra suelo, lo lleva a la aparición de su bando, y durante 60 s
+vigila que no quede bajo el terreno (la colocación del servidor puede llegar tarde si se elige muy deprisa); si al acabar
+sigue sin haber terreno bajo él (sin hornear, generarlo tarda unos 48 s), lo lleva a la aparición de su bando. Quien ya tiene
+bando no ve nada de esto (solo un fundido de entrada).
+
+**La luz del juego vuelve como estaba** (`client/Eleccion/Iluminacion`): al montar la escena se guardan todas las
+propiedades de `Lighting` que se tocan, se apartan el cielo y la atmósfera del juego, se apagan sus efectos de postprocesado
+y las nubes, y se pone un fondo de espacio negro (con `/reiniciarbando` desde el planeta humano ya no se cuela el cielo
+azul). Al cerrarla se devuelve todo exactamente y el ambiente de los planetas recalcula su luz desde cero.
+
+**Qué hace el servidor** (`ServicioBandos`): solo acepta `Humanos` o `Monstruos`, solo si el bando guardado es `Ninguno`, y
+guarda en el acto. Mientras el jugador elige, su personaje queda **anclado** y con un `ForceField` invisible, y el `Player`
+lleva el atributo `EligiendoBando`: el combate no le deja usar habilidades ni le toma como objetivo. Al elegir se quita todo
+y se dispara `ServicioBandos.BandoElegido` (jugador, bando); en el cliente, `ServicioEleccion.Terminada` (bando) cuando ya ha
+vuelto al juego. Ahí se enganchará el tutorial.
+
+**Cambiar cosas sin tocar código**: `shared/Eleccion/Config` (posiciones y tamaños de los planetas, continentes, nubes, sol,
+agujero negro, grieta y figuras R6, cámara y encuadre, tiempos de cada fase), `shared/Eleccion/Datos/Textos` (todo lo que se
+lee) y `shared/Eleccion/Datos/EfectosEleccion` (recetas de VFX; colores en `Combate/Datos/Paleta`, sonidos en
+`Combate/Datos/Recursos`, de momento vacíos). La escena se monta solo en el cliente que elige, lejos del mapa
+(`Config.Camara.Origen`), y el campo de visión se calcula en cada fotograma para que la escena ENTERA (planetas con su halo,
+sol, agujero negro, grieta y las dos figuras) quepa en cualquier pantalla con al menos un 5 % de margen en cada borde
+(`Eleccion/Encuadre.CampoParaContenido`).
+
+**Probarla en Studio**: con el almacén en memoria (lugar sin publicar), cada partida empieza sin bando, así que la pantalla
+sale siempre. Con DataStore real, hay que borrar el registro `Jugador_<UserId>` del almacén `DatosJugador_Studio`.
+
 ## Planetas, sol y agujero negro
 
 Los dos **planetas de bando** (Humanos: *Nueva Tierra*; Monstruos: *Umbra*), el **sol** de la zona humana y el
@@ -661,6 +716,10 @@ cliente de las naves usan la API 3D de Roblox, que la simulación no tiene, así
 sustituyen por módulos vacíos (como ya se hace con `ZonaPruebas`). Para la exploración comprueban los catálogos y las recetas
 (todo ingrediente se puede conseguir, hay una receta por mejora), el inventario con límite, la elección del objetivo del
 escáner, la recompensa, el crafteo (materiales, monedas, nivel máximo, bodega llena, plan que ya no vale), los datos de los
+efectos (calidad máxima del escaneo) y el cableado de red y las reglas de seguridad de los servicios. Para la elección de
+bando comprueban cuándo se muestra la pantalla, que solo se pide una vez y que manda el servidor (flujo), que los dos planetas
+quepan en cualquier pantalla (encuadre), la forma de la grieta, los textos y las recetas de efectos, y en el servidor la
+validación, la protección del personaje mientras elige y que no se pueda elegir dos veces.
 efectos (calidad máxima del escaneo) y el cableado de red y las reglas de seguridad de los servicios. Para las tiendas
 comprueban el catálogo, las compras (bando vetado, persiana, monedas justas, bodega llena, dos compras a la vez, precio que
 cambió), cuándo sube y baja la persiana, las curvas de su animación y el cableado de red y de las piezas del modelo.

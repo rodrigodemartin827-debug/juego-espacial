@@ -354,7 +354,7 @@ function PanelCrafteo.Iniciar()
 
 	local derecha = Instance.new("Frame")
 	derecha.BackgroundTransparency = 1
-	derecha.Position = UDim2.new(0, (if Estilo.EsMovil then 150 else 190) + 26, 0, 44)
+	derecha.Position = UDim2.fromOffset((if Estilo.EsMovil then 150 else 190) + 26, 44)
 	derecha.Size = UDim2.new(1, -((if Estilo.EsMovil then 150 else 190) + 40), 1, -56)
 	derecha.Parent = marco
 	detalle = derecha

@@ -21,6 +21,7 @@ local Config = require(Shared.Tiendas.Config)
 local Estadisticas = require(Shared.Naves.Estadisticas)
 local Mejoras = require(Shared.Naves.Datos.Mejoras)
 local Objetos = require(Shared.Exploracion.Datos.Objetos)
+local Texto = require(Shared.Utilidades.Texto)
 local Avisos = require(script.Parent.Parent.Exploracion.Avisos)
 local Estilo = require(script.Parent.Parent.Exploracion.Estilo)
 local ServicioDatos = require(script.Parent.Parent.Servicios.ServicioDatos)
@@ -323,7 +324,7 @@ function PanelTienda.Abrir(modelo: Model)
 		seleccionado = datosTienda.Articulos[1]
 	end
 	if titulo then
-		titulo.Text = string.upper(datosTienda.Nombre)
+		titulo.Text = Texto.Mayusculas(datosTienda.Nombre)
 	end
 	if lema then
 		lema.Text = datosTienda.Lema
@@ -406,7 +407,7 @@ function PanelTienda.Iniciar()
 
 	local derecha = Instance.new("Frame")
 	derecha.BackgroundTransparency = 1
-	derecha.Position = UDim2.new(0, anchoLista + 26, 0, 52)
+	derecha.Position = UDim2.fromOffset(anchoLista + 26, 52)
 	derecha.Size = UDim2.new(1, -(anchoLista + 40), 1, -64)
 	derecha.Parent = marco
 	detalle = derecha

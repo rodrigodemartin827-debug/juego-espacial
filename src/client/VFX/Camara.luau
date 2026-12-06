@@ -16,8 +16,6 @@
 	el control al juego sin saltos.
 ]]
 
-local Players = game:GetService("Players")
-
 local Pantalla = require(script.Parent.Pantalla)
 local Utiles = require(script.Parent.Utiles)
 

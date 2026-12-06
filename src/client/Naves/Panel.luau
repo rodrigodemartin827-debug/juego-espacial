@@ -105,7 +105,7 @@ local function crearBarra(padre: Instance, nombre: string, alto: number, y: numb
 	fondo.BackgroundColor3 = FONDO
 	fondo.BackgroundTransparency = 0.3
 	fondo.Size = UDim2.new(1, 0, 0, alto)
-	fondo.Position = UDim2.new(0, 0, 0, y)
+	fondo.Position = UDim2.fromOffset(0, y)
 	fondo.Parent = padre
 	redondear(fondo, 5)
 	borde(fondo, color, 0.55)
@@ -501,9 +501,9 @@ function Panel.AvisoFinal(texto: string, color: Color3?)
 	)
 	mensaje.TextStrokeTransparency = 0.3
 	task.delay(2.2, function()
-		for paso = 1, 10 do
-			mensaje.TextTransparency = paso / 10
-			mensaje.TextStrokeTransparency = 0.3 + paso * 0.07
+		for fotograma = 1, 10 do
+			mensaje.TextTransparency = fotograma / 10
+			mensaje.TextStrokeTransparency = 0.3 + fotograma * 0.07
 			task.wait(0.08)
 		end
 		pantalla:Destroy()

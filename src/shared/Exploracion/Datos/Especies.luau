@@ -6,7 +6,8 @@
 	que ve el jugador sale de aquí; el servidor solo decide si el escaneo es válido y reparte la recompensa.
 
 	  Categoria    "Criatura" | "Planta" | "Mineral"
-	  Rareza       "Comun" | "Poco comun" | "Rara" | "Epica" (decide el color de la ficha)
+	  Rareza       "Común" | "Poco común" | "Rara" | "Épica" (decide el color de la ficha). Es texto que lee el jugador
+	               (la ficha lo pone en mayúsculas con Texto.Mayusculas): va con sus tildes.
 	  Duracion     segundos que tarda el análisis con el escáner sin mejorar (la mejora Escáner lo acelera)
 	  Datos        filas { etiqueta, valor } de la ficha
 	  XP, Monedas  recompensa por el PRIMER escaneo (los siguientes cobran una fracción, ver Config)
@@ -33,10 +34,10 @@ local Especies = {}
 
 -- Color de la ficha según la rareza.
 Especies.ColoresRareza = table.freeze(({
-	["Comun"] = "#B8C4D6",
-	["Poco comun"] = "#5CE08A",
+	["Común"] = "#B8C4D6",
+	["Poco común"] = "#5CE08A",
 	["Rara"] = "#5CB8FF",
-	["Epica"] = "#C58CFF",
+	["Épica"] = "#C58CFF",
 } :: any) :: { [string]: string })
 
 local lista: { [string]: Especie } = {
@@ -61,7 +62,7 @@ local lista: { [string]: Especie } = {
 		Categoria = "Criatura",
 		Nombre = "Brincador lanudo",
 		Descripcion = "Herbívoro dócil de lana espesa que pasta en los prados del planeta humano. Se acerca a los curiosos.",
-		Rareza = "Comun",
+		Rareza = "Común",
 		Duracion = 1.6,
 		Datos = {
 			{ "Hábitat", "Prados del planeta humano" },
@@ -76,7 +77,7 @@ local lista: { [string]: Especie } = {
 		Categoria = "Criatura",
 		Nombre = "Acechador del abismo",
 		Descripcion = "Depredador de seis patas que caza en la penumbra del planeta de los monstruos. Sus ojos delatan dónde espera.",
-		Rareza = "Poco comun",
+		Rareza = "Poco común",
 		Duracion = 2.4,
 		Datos = {
 			{ "Hábitat", "Bosques muertos del planeta de los monstruos" },
@@ -91,7 +92,7 @@ local lista: { [string]: Especie } = {
 		Categoria = "Criatura",
 		Nombre = "Reptador lunar",
 		Descripcion = "Animal acorazado que se arrastra por las lunas rocosas y se alimenta de minerales.",
-		Rareza = "Poco comun",
+		Rareza = "Poco común",
 		Duracion = 2,
 		Datos = {
 			{ "Hábitat", "Lunas rocosas" },
@@ -108,7 +109,7 @@ local lista: { [string]: Especie } = {
 		Categoria = "Planta",
 		Nombre = "Flor estelar",
 		Descripcion = "Flor que abre sus pétalos con la luz de las estrellas y los cierra cuando hay tormentas solares.",
-		Rareza = "Poco comun",
+		Rareza = "Poco común",
 		Duracion = 1.6,
 		Datos = {
 			{ "Hábitat", "Planetas de luz tenue" },
@@ -123,7 +124,7 @@ local lista: { [string]: Especie } = {
 		Categoria = "Planta",
 		Nombre = "Hongo luminoso",
 		Descripcion = "Hongo bioluminiscente que crece en cuevas y grietas. Su luz atrae a la fauna pequeña.",
-		Rareza = "Comun",
+		Rareza = "Común",
 		Duracion = 1.2,
 		Datos = {
 			{ "Hábitat", "Cuevas y grietas" },
@@ -139,13 +140,13 @@ local lista: { [string]: Especie } = {
 -- Un mineral escaneable por cada tipo de nodo. La rareza sale de su peso al repartirse: cuanto menos, más raro.
 local function rarezaDe(peso: number): string
 	if peso >= 4 then
-		return "Comun"
+		return "Común"
 	elseif peso >= 2 then
-		return "Poco comun"
+		return "Poco común"
 	elseif peso >= 1.5 then
 		return "Rara"
 	end
-	return "Epica"
+	return "Épica"
 end
 
 for _, id in Minerales.Orden do

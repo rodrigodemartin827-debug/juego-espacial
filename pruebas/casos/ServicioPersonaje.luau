@@ -30,7 +30,7 @@ local function preparar()
 	local Servicio = entorno.servidor.requerir(RUTA)
 
 	local creados = {}
-	rawset(mundo.Players, "CreateHumanoidModelFromDescription", function(_, descripcion, rig)
+	rawset(mundo.Players, "CreateHumanoidModelFromDescription", function(_, _descripcion, rig)
 		table.insert(creados, rig.Name)
 		-- El modelo que crea Roblox a partir de una descripción no trae scripts.
 		return crearPersonaje(mundo, rig.Name, "Generado", false)

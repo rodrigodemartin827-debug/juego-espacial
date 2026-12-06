@@ -37,7 +37,7 @@ local function configurarRastro(
 	a1: Attachment,
 	opciones: any,
 	color: ColorSequence,
-	ctx: any
+	_ctx: any
 )
 	local ancho: number = opciones.Ancho or 1.5
 	a0.Position = Vector3.new(0, ancho / 2, 0)

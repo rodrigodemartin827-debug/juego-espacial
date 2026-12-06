@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Especies = require(ReplicatedStorage:WaitForChild("Shared").Exploracion.Datos.Especies)
+local Texto = require(ReplicatedStorage:WaitForChild("Shared").Utilidades.Texto)
 local Estilo = require(script.Parent.Estilo)
 local Utiles = require(script.Parent.Parent.VFX.Utiles)
 
@@ -79,7 +80,7 @@ function Ficha.Mostrar(idEspecie: string, nuevo: boolean, xp: number, monedas: n
 	local ancho = if Estilo.EsMovil then 260 else 330
 	local alto = 150 + #especie.Datos * (Estilo.Texto(13) + 8) + (if nuevo then 24 else 0)
 
-	local marco = Estilo.Panel(crearPantalla(), UDim2.fromOffset(ancho, alto), UDim2.new(1.1, 0, 0.5, 0), colorRareza)
+	local marco = Estilo.Panel(crearPantalla(), UDim2.fromOffset(ancho, alto), UDim2.fromScale(1.1, 0.5), colorRareza)
 	marco.AnchorPoint = Vector2.new(1, 0.5)
 	actual = marco
 
@@ -94,7 +95,7 @@ function Ficha.Mostrar(idEspecie: string, nuevo: boolean, xp: number, monedas: n
 	local y = 18
 	local categoria = Estilo.Etiqueta(
 		marco,
-		`{ICONOS[especie.Categoria] or especie.Categoria} · {string.upper(especie.Rareza)}`,
+		`{ICONOS[especie.Categoria] or especie.Categoria} · {Texto.Mayusculas(especie.Rareza)}`,
 		11,
 		colorRareza,
 		UDim2.new(1, -50, 0, 16),
