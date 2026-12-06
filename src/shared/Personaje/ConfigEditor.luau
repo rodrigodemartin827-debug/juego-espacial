@@ -67,11 +67,11 @@ Config.Escena = {
 	ColorSuelo = "#0D1118",
 	ColorPlataforma = "#2A3242",
 	ColorLuz = "#4DE8FF",
-	LuzClave = { Brillo = 1.0, Color = "#FFF4E8" },
-	LuzContra = { Brillo = 1.4, Color = "#4DE8FF" },
-	LuzRelleno = { Brillo = 0.5, Color = "#9DB8FF" },
-	LuzCara = { Brillo = 0.45, Color = "#FFF1E0" }, -- relleno suave desde delante: la cara siempre se lee
-	Resplandor = 0.7, -- luz cian de la plataforma sobre el suelo
+	LuzClave = { Brillo = 0.6, Color = "#FFF4E8" },
+	LuzContra = { Brillo = 1.2, Color = "#4DE8FF" },
+	LuzRelleno = { Brillo = 0.35, Color = "#9DB8FF" },
+	LuzCara = { Brillo = 0.25, Color = "#FFF1E0" }, -- relleno suave desde delante: la cara siempre se lee
+	Resplandor = 0.5, -- luz cian de la plataforma sobre el suelo
 	Motas = 6, -- partículas por segundo (motas de luz flotando)
 	-- Barrido de luz que recorre al personaje cada vez que cambia algo.
 	Barrido = { Segundos = 0.5, Color = "#4DE8FF" },
@@ -93,12 +93,9 @@ Config.Giro = {
 	Inercia = 6, -- cuánto tarda en pararse al soltar (más = antes)
 }
 
--- Animación de reposo del personaje en el editor. En Studio se usa la KeyframeSequence de las animaciones de
--- movimiento (PR #17) si está; si no (y en el juego publicado, hasta que se suba la nuestra), la de R6 de Roblox.
+-- Animación de reposo del personaje en el editor: nuestro reposo (animaciones/movimiento del #17), subido al grupo.
 Config.Reposo = {
-	Carpeta = { "Animaciones", "Movimiento" }, -- dentro de ReplicatedStorage
-	Nombre = "Reposo",
-	Id = "rbxassetid://180435571",
+	Id = "rbxassetid://120420854493370",
 }
 
 -- Interfaz. Por debajo de estas medidas (píxeles) se usa la disposición estrecha (móvil): categorías abajo en
